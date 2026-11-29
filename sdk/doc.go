@@ -24,10 +24,13 @@
 //     (the server allows the two extra reads to agents).
 //   - CreateScratch creates a scratch: a UUID name, a short life
 //     (doc/graft/PLAN17.md). It is the one creation an agent may
-//     perform. ListScratches lists them and ExportScratch streams the tar
-//     archive of a revision; PublishScratch (the artifact step)
-//     and PromoteScratch (the move to a formal repository) are operator
-//     actions.
+//     perform. ListScratches lists them. The scratch handle — the one
+//     returned by CreateScratch or built by Scratch — carries the scratch
+//     operations: ExportScratch streams the tar archive of a revision,
+//     and PublishScratch (the artifact step) and PromoteScratch (the move
+//     to a formal repository) are operator actions. A scratch is never a
+//     repository, so a scratch is never handled through a repository
+//     handle.
 //
 // Errors are standard gRPC errors. Structured details of landing and commit
 // failures are available through LandError, CommitFilesError and the Is*

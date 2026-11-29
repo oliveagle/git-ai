@@ -124,6 +124,17 @@ operator or a pipeline.
 The never-allowed list is unchanged: `RepositoryService.CreateRepository`,
 `StorageCoreService` and `MirrorService` remain reserved for operators.
 
+## 4.5. The scratch handle
+
+The scratch surface of the SDK is a scratch handle, never a repository
+handle: `CreateScratch` returns a `*Scratch`, `Client.Scratch(path)` builds
+one for a known path, and the scratch operations are methods on that handle
+— `ExportScratch`, `PublishScratch` and `PromoteScratch`. The only
+repository-typed handle inside a scratch is the landing handle (the `Git`
+field), which exists so an agent lands changes on it; landing itself is the
+ordinary operations policy applied to a `kind = 'scratch'` row. The CLI,
+the observer and the docs say scratch, never repo.
+
 ## 5. The CLI
 
 ```

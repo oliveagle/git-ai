@@ -48,6 +48,15 @@ type Scratch struct {
 	DefaultBranch string
 }
 
+// Scratch returns a handle to the scratch at relativePath within the
+// client's storage. Creating a handle does not contact the server. A
+// scratch is a temporary workspace, never a repository: the handle is only
+// ever shared as a scratch handle, and the only repository-typed handle
+// inside it (the Git field) serves the landing of changes on the scratch.
+func (c *Client) Scratch(relativePath string) *Scratch {
+	return &Scratch{Git: c.Repo(relativePath), RelativePath: relativePath}
+}
+
 // CreateScratch creates a scratch on the server: a temporary workspace
 // whose name is a bare UUID, born with an expiry. An agent may call it; a
 // scratch is never a formal repository (doc/graft/PLAN17.md).
@@ -114,10 +123,12 @@ func (c *Client) ListScratches(ctx context.Context, storage string) ([]Scratch, 
 
 // ExportScratch writes the tar archive of a revision of the scratch to w:
 // the bytes `git archive --format=tar <revision>` writes. An empty revision
-// takes the default branch.
-func (r *Repo) ExportScratch(ctx context.Context, revision string, w io.Writer) error {
-	stream, err := gitalypb.NewScratchServiceClient(r.client.conn).ExportScratch(ctx, &gitalypb.ExportScratchRequest{
-		Repository: r.repository(),
+// takes the default branch. A scratch is a temporary workspace, never a
+// repository: this is a scratch operation on the scratch handle, never a
+// repository operation on a repo handle.
+func (s *Scratch) ExportScratch(ctx context.Context, revision string, w io.Writer) error {
+	stream, err := gitalypb.NewScratchServiceClient(s.Git.client.conn).ExportScratch(ctx, &gitalypb.ExportScratchRequest{
+		Repository: s.Git.repository(),
 		Revision:   revision,
 	})
 	if err != nil {
@@ -138,13 +149,14 @@ func (r *Repo) ExportScratch(ctx context.Context, revision string, w io.Writer) 
 	}
 }
 
-// PublishScratch uploads the tar archive of a revision of the scratch to
-// the object store of the storage core, under a key that names the scratch
+// PublishScratch uploads the tar archive of a revision of the scratch to the
+// object store of the storage core, under a key that names the scratch
 // and the commit, and returns the key and the commit. An empty revision
-// takes the default branch. Publishing is an operator action.
-func (r *Repo) PublishScratch(ctx context.Context, revision string) (key, commit string, err error) {
-	resp, err := gitalypb.NewScratchServiceClient(r.client.conn).PublishScratch(ctx, &gitalypb.PublishScratchRequest{
-		Repository: r.repository(),
+// takes the default branch. Publishing is an operator action. Like ExportScratch
+// and PromoteScratch, this is a scratch operation on the scratch handle.
+func (s *Scratch) PublishScratch(ctx context.Context, revision string) (key, commit string, err error) {
+	resp, err := gitalypb.NewScratchServiceClient(s.Git.client.conn).PublishScratch(ctx, &gitalypb.PublishScratchRequest{
+		Repository: s.Git.repository(),
 		Revision:   revision,
 	})
 	if err != nil {
@@ -153,12 +165,13 @@ func (r *Repo) PublishScratch(ctx context.Context, revision string) (key, commit
 	return resp.GetKey(), resp.GetCommit(), nil
 }
 
-// PromoteScratch takes the scratch out of the scratch lifecycle:
-// its kind becomes formal, its expiry clears, and the mirror policy applies
-// to it from then on. Promoting is an operator action.
-func (r *Repo) PromoteScratch(ctx context.Context) error {
-	_, err := gitalypb.NewScratchServiceClient(r.client.conn).PromoteScratch(ctx, &gitalypb.PromoteScratchRequest{
-		Repository: r.repository(),
+// PromoteScratch takes the scratch out of the scratch lifecycle: its kind
+// becomes formal, its expiry clears, and the mirror policy applies to it
+// from then on. Promoting is an operator action. Like ExportScratch and PublishScratch,
+// this is a scratch operation on the scratch handle.
+func (s *Scratch) PromoteScratch(ctx context.Context) error {
+	_, err := gitalypb.NewScratchServiceClient(s.Git.client.conn).PromoteScratch(ctx, &gitalypb.PromoteScratchRequest{
+		Repository: s.Git.repository(),
 	})
 	return err
 }

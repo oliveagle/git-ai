@@ -250,7 +250,7 @@ func scratchExport(ctx context.Context, out io.Writer, o *options, f *scratchFla
 		w = file
 	}
 
-	if err := client.Repo(relativePath).ExportScratch(ctx, f.rev, w); err != nil {
+	if err := client.Scratch(relativePath).ExportScratch(ctx, f.rev, w); err != nil {
 		return err
 	}
 	if file != nil {
@@ -274,7 +274,7 @@ func scratchPublish(ctx context.Context, out io.Writer, o *options, f *scratchFl
 	}
 	registerCloser(ctx, client)
 
-	key, commit, err := client.Repo(relativePath).PublishScratch(ctx, f.rev)
+	key, commit, err := client.Scratch(relativePath).PublishScratch(ctx, f.rev)
 	if err != nil {
 		return err
 	}
@@ -300,7 +300,7 @@ func scratchPromote(ctx context.Context, out io.Writer, o *options, args []strin
 	}
 	registerCloser(ctx, client)
 
-	if err := client.Repo(relativePath).PromoteScratch(ctx); err != nil {
+	if err := client.Scratch(relativePath).PromoteScratch(ctx); err != nil {
 		return err
 	}
 	if o.jsonOut {
