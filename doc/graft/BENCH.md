@@ -339,7 +339,14 @@ the consistency phase and lands 72/100 under contention (only the planned
 conflicts fail), because the server's land lanes batch the concurrent lands of
 one branch into one reference update.
 
-The containerized run in the same session (4 agents x 2 changes, identical trees in both phases, 7/8 lands in phase 2 with one shared-change race) landed the same totals both arms under the same budget — the host and the container behave the same way under isolation. The numbers above are the default-budget host record; rerun before comparing.
+The 2026-11-29 containerized run of the same runner at the same defaults
+(20 agents x 5 changes) reproduces the host: identical phases, local lands
+78/100 in the consistency phase and 62/100 under contention, remote lands
+100/100 and 72/100, and the same reads-phase accounting (median 5 ms both
+arms, hit rate 0.833). The host and the container behave the same way under
+isolation — the workload is the same, the only difference is that nothing the
+run writes is visible to the host outside the mounted work directory.
+
 
 ### Phase 3 (reads) — the cache tier
 
