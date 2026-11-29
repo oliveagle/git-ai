@@ -460,6 +460,41 @@ when the trees differ.
   100 attempts): identical trees, same totals. That is the consistency
   contract that justifies replacing one with the other.
 
+### The cache tier across a restart — the durability proof
+
+`examples/graft/cache-restart-evidence.sh` proves the regional tier
+(`--tier cache`) is durable and preloadable — the property the comparison
+itself cannot show, because the comparison runs the daemon tier, which is
+memory only by design. It splits the proof into three acts and exits nonzero
+when any of them fails:
+
+- **Act 1 — the daemon tier refuses a disk directory.** A per-node tier is
+  memory only by design, and a disk directory there is refused at startup,
+  not silently ignored. The refusal happens before any serving, so a bounded
+  foreground run is enough.
+- **Act 2 — the disk tier survives a restart.** Warm the tier with
+  development reads (through `graft-bench reads`, the same workload as the
+  comparison's reads phase), kill the process with SIGKILL — no graceful
+  flush — restart it on the same disk directory, and re-read. The
+  `/stats` accounting after the restart shows every memory miss served by
+  the on-disk store: `disk_hits` equals `object_misses` and there are zero
+  upstream fetches. A disk hit is still a miss of the in-memory LRU, so the
+  proof is that `disk_hits` equals `object_misses`, not that they are zero.
+- **Act 3 — the tier preloads from a seed.** Snapshot the branch to a seed
+  file (`graft-cache snapshot`), start a fresh tier with the seed preloaded
+  (no disk directory), and re-read. The tier serves every object from the
+  seed: `object_misses` is 0, every seeded object is served at the first
+  read, and no upstream object fetch happens.
+
+```sh
+# Requires: the binaries from _build/bin (make build), git, jq and curl.
+# WORKDIR defaults to a fresh temporary directory, kept after the run.
+examples/graft/cache-restart-evidence.sh [WORKDIR] [--agents N] [--changes N] [--iterations N]
+```
+
+The work directory must not contain spaces. Nothing is written outside it;
+the processes are torn down on exit.
+
 ## What it does
 
 
