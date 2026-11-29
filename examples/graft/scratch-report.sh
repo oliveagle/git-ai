@@ -16,6 +16,10 @@
 #           identical to the exported tar.
 #   Act 4 — the operator promotes the scratch: it leaves the scratch listing
 #           and takes the attributes of a formal repository.
+#   Act 5 — the sweep: a short-lived scratch (ttl 2s) expires, and the
+#           operator sweeps it: it is archived through the archive lifecycle
+#           (never deleted directly) and leaves the scratch listing. The
+#           short life of a scratch, closed.
 #
 # Usage: examples/graft/scratch-report.sh [WORKDIR]
 # WORKDIR defaults to a fresh temporary directory, kept after the run. The work
@@ -275,6 +279,33 @@ list_after="$(GRAFT_ADDRESS="$GRAFT_ADDRESS" GRAFT_STORAGE=default GRAFT_TOKEN="
 printf '%s' "$list_after" | jq -e --arg s "$scratch" '[.scratches[] | select(.scratch == $s)] | length == 0' >/dev/null \
   || { echo "scratch-report: the scratch is still listed after the promote" >&2; exit 1; }
 
+log "operator: the short life — a short-lived scratch expires and is swept"
+short_out="$(as_agent writer "$work/bin/graft" scratch create --ttl 2s --json)"
+short_scratch="$(printf '%s' "$short_out" | jq -r .scratch)"
+short_expires="$(printf '%s' "$short_out" | jq -r .expires_at)"
+[ -n "$short_scratch" ] && [ "$short_scratch" != "null" ] && [ -n "$short_expires" ] && [ "$short_expires" != "null" ] || {
+  echo "scratch-report: the short-lived scratch was not created: $short_out" >&2; exit 1;
+}
+echo "  short-lived scratch $short_scratch (ttl 2s)"
+short_expiry_epoch="$(printf '%s' "$short_out" | jq -r '.expires_at | fromdateiso8601')"
+while [ "$(date +%s)" -lt "$short_expiry_epoch" ]; do sleep 0.2; done
+sleep 0.5
+
+sweep_out="$(GRAFT_ADDRESS="$GRAFT_ADDRESS" GRAFT_STORAGE=default GRAFT_TOKEN="$shared_token" \
+  "$work/bin/graft" scratch sweep --json)"
+sweep_scratches="$(printf '%s' "$sweep_out" | jq -r '.scratches')"
+sweep_expired="$(printf '%s' "$sweep_out" | jq -r '.expired')"
+sweep_archived="$(printf '%s' "$sweep_out" | jq -r '.archived')"
+printf '%s' "$sweep_out" | jq -r '.tasks[] | select(.scratch == "'"$short_scratch"'") | .status' | sed 's/^/  sweep task status: /'
+[ "$sweep_scratches" = "1" ] && [ "$sweep_expired" = "1" ] && [ "$sweep_archived" = "1" ] || {
+  echo "scratch-report: the sweep did not archive the expired scratch: $sweep_out" >&2; exit 1;
+}
+
+list_after_sweep="$(GRAFT_ADDRESS="$GRAFT_ADDRESS" GRAFT_STORAGE=default GRAFT_TOKEN="$shared_token" "$work/bin/graft" scratch list --json)"
+printf '%s' "$list_after_sweep" | jq -e --arg s "$short_scratch" '[.scratches[] | select(.scratch == $s)] | length == 0' >/dev/null \
+  || { echo "scratch-report: the short-lived scratch is still listed after the sweep" >&2; exit 1; }
+echo "  swept: the short-lived scratch left the listing, archived through the archive lifecycle"
+
 log "Done — the full scratch lifecycle with a report"
 echo "  scratch:   $scratch"
 echo "  agents:    writer (report), reviewer (appendix)"
@@ -283,6 +314,8 @@ echo "  archive:   $tar_path ($(stat -c%s "$tar_path") bytes, sha256 $export_sha
 echo "  key:       $key"
 echo "  served at: http://127.0.0.1:$port/$key"
 echo "  promoted:  yes (the listing is empty)"
+echo "  swept:     yes (the short-lived scratch expired and was archived)"
 echo
 echo "scratch-report: OK — the HTML report was developed in a scratch, exported, published,"
-echo "                  served by the observer (byte identical), and promoted to a formal repository"
+echo "                  served by the observer (byte identical), promoted to a formal repository,"
+echo "                  and a short-lived scratch was swept"
