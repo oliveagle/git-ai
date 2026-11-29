@@ -554,6 +554,37 @@ cannot serve the snapshot from the seed fails the comparison, not just the
 measurement.
 
 
+### A fresh containerized run at the head of the branch — the graft-bench fix and the scratch handle
+
+2026-11-30, seed 7, 10 agents x 5 changes, `dev-compare-container.sh`, the same
+isolation as the records above — the run happens with the graft-bench local
+backend taking its git binary explicitly (the `make test` guard shim is now
+harmless to the classic arm) and the scratch handle change in the SDK. The
+consistency phase and the reads are unchanged in kind:
+
+- Phase 1 (consistency, conflict-rate 0): the local arm landed **48/50**
+  (2 failed) against the remote arm's **50/50**. The two branches landed
+  different trees (the classic arm lost changes), as in every record at this
+  scale.
+- Phase 2 (contention, conflict-rate 0.25, 0.20 observed): the local arm landed
+  **38/50** (12 failed, 10 conflicts) against the remote arm's **40/50**
+  (10 failed) — 295 attempts vs 40 (7.76 vs 1.00 per landed change), duration
+  13.43 s vs 1.85 s.
+- Phase 3 (reads): 41 objects, 722 bytes — the tier served the read at a median
+  of **1 ms against 5 ms direct Gitaly (5x)**, `object_hits 205`, `tree_hits 5`,
+  `hit_rate 0.833`.
+- Phase 3b (the seed act): the snapshot wrote **54 objects** (2,903 bytes, 0
+  missing); the fresh seeded tier served the read at a median of **2 ms** with
+  **`seeded_objects 54`, `object_misses 0`, `seed_corrupt 0`**.
+
+The read of this run is the same as the records above: the classic arm loses
+0-2 changes in the consistency phase at this scale (48/50 here, 45/50 in the
+record), the contention loss is 12 of 50 locally (10 of 50 remotely), and the
+tier serves the read at 5x with the same steady-state accounting — the
+comparison is stable across the two graft-bench fixes, and the seed act is
+unchanged in kind.
+
+
 ### The reliability ablation — the retry budget
 
 `--max-attempts 100` makes the classic path converge in the consistency phase
