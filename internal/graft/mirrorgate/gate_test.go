@@ -195,10 +195,10 @@ func TestPolicyEnabled(t *testing.T) {
 	require.True(t, mirrorgate.Policy{DenyLag: 10}.Enabled())
 }
 
-// TestDecideAllowsAScratchRepositoryWithoutATarget: the mirror policy does not
-// apply to a scratch repository: it is temporary and would be swept before its
-// mirror caught up (doc/graft/PLAN17.md).
-func TestDecideAllowsAScratchRepositoryWithoutATarget(t *testing.T) {
+// TestDecideAllowsAScratchWithoutATarget: the mirror policy does not apply
+// to a scratch: it is temporary and would be swept before its mirror caught
+// up (doc/graft/PLAN17.md).
+func TestDecideAllowsAScratchWithoutATarget(t *testing.T) {
 	in := input(policy())
 	in.Scratch = true
 
@@ -208,8 +208,8 @@ func TestDecideAllowsAScratchRepositoryWithoutATarget(t *testing.T) {
 	require.Empty(t, decision.Warning)
 }
 
-// TestDecidePromotedScratchTakesThePolicy: once a scratch repository is
-// promoted, the mirror policy applies to it as to any formal repository.
+// TestDecidePromotedScratchTakesThePolicy: once a scratch is promoted, the
+// mirror policy applies to it as to any formal repository.
 func TestDecidePromotedScratchTakesThePolicy(t *testing.T) {
 	decision := mirrorgate.Decide(input(policy()))
 	require.False(t, decision.Allowed)

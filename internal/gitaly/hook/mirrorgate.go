@@ -28,7 +28,7 @@ type MirrorGateState struct {
 	// Targets are the mirror targets of the repository, with the state of
 	// their last publication and how far they are behind the commit.
 	Targets []mirrorgate.Target
-	// Scratch tells that the repository is a scratch repository: the mirror
+	// Scratch tells that the repository is a scratch: the mirror
 	// policy does not apply to it (doc/graft/PLAN17.md).
 	Scratch bool
 }
@@ -97,8 +97,8 @@ func (s *mirrorGateSource) MirrorState(ctx context.Context, repo *gitalypb.Repos
 		case err == nil:
 			state.Scratch = record.Kind == "scratch"
 		case errors.Is(err, corestore.ErrRepositoryNotFound):
-			// A repository the storage core does not track is not a scratch
-			// one; the mirror policy decides it as usual.
+			// A repository the storage core does not track is not a scratch;
+			// the mirror policy decides it as usual.
 		default:
 			return MirrorGateState{}, fmt.Errorf("reading the repository %q: %w", repo.GetRelativePath(), err)
 		}

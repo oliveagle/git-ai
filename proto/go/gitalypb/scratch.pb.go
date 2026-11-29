@@ -24,11 +24,11 @@ const (
 // CreateScratchRequest is a request for CreateScratch.
 type CreateScratchRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// storage is the storage the scratch repository is created on. Empty
-	// takes the server's first storage.
+	// storage is the storage the scratch is created on. Empty takes the
+	// server's first storage.
 	Storage string `protobuf:"bytes,1,opt,name=storage,proto3" json:"storage,omitempty"`
-	// ttl_seconds is how long the scratch repository lives, from its creation.
-	// Zero takes the server's default.
+	// ttl_seconds is how long the scratch lives, from its creation. Zero takes
+	// the server's default.
 	TtlSeconds int64 `protobuf:"varint,2,opt,name=ttl_seconds,json=ttlSeconds,proto3" json:"ttl_seconds,omitempty"`
 	// default_branch is the branch that HEAD of the new repository points to.
 	DefaultBranch string `protobuf:"bytes,3,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`
@@ -90,15 +90,15 @@ func (x *CreateScratchRequest) GetDefaultBranch() string {
 // CreateScratchResponse is a response for CreateScratch.
 type CreateScratchResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// repository is the new scratch repository.
+	// repository is the new scratch.
 	Repository *Repository `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
 	// relative_path is the repository's path relative to its storage.
 	RelativePath string `protobuf:"bytes,2,opt,name=relative_path,json=relativePath,proto3" json:"relative_path,omitempty"`
 	// default_branch is the branch HEAD points to.
 	DefaultBranch string `protobuf:"bytes,3,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`
-	// expires_at is when the scratch repository is swept, as RFC 3339.
+	// expires_at is when the scratch is swept, as RFC 3339.
 	ExpiresAt string `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	// owner is the identity that created the scratch repository.
+	// owner is the identity that created the scratch.
 	Owner         string `protobuf:"bytes,5,opt,name=owner,proto3" json:"owner,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -169,18 +169,18 @@ func (x *CreateScratchResponse) GetOwner() string {
 	return ""
 }
 
-// ScratchRepository is one scratch repository of the storage.
-type ScratchRepository struct {
+// Scratch is one scratch of the storage.
+type Scratch struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// relative_path is the repository's path relative to its storage.
 	RelativePath string `protobuf:"bytes,1,opt,name=relative_path,json=relativePath,proto3" json:"relative_path,omitempty"`
-	// owner is the identity that created the scratch repository.
+	// owner is the identity that created the scratch.
 	Owner string `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
-	// created_at is when the scratch repository was created, as RFC 3339.
+	// created_at is when the scratch was created, as RFC 3339.
 	CreatedAt string `protobuf:"bytes,3,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	// expires_at is when the scratch repository is swept, as RFC 3339.
+	// expires_at is when the scratch is swept, as RFC 3339.
 	ExpiresAt string `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	// ttl_seconds is how long the scratch repository lives.
+	// ttl_seconds is how long the scratch lives.
 	TtlSeconds int64 `protobuf:"varint,5,opt,name=ttl_seconds,json=ttlSeconds,proto3" json:"ttl_seconds,omitempty"`
 	// default_branch is the branch HEAD points to.
 	DefaultBranch string `protobuf:"bytes,6,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`
@@ -188,20 +188,20 @@ type ScratchRepository struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ScratchRepository) Reset() {
-	*x = ScratchRepository{}
+func (x *Scratch) Reset() {
+	*x = Scratch{}
 	mi := &file_scratch_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ScratchRepository) String() string {
+func (x *Scratch) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ScratchRepository) ProtoMessage() {}
+func (*Scratch) ProtoMessage() {}
 
-func (x *ScratchRepository) ProtoReflect() protoreflect.Message {
+func (x *Scratch) ProtoReflect() protoreflect.Message {
 	mi := &file_scratch_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -213,47 +213,47 @@ func (x *ScratchRepository) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ScratchRepository.ProtoReflect.Descriptor instead.
-func (*ScratchRepository) Descriptor() ([]byte, []int) {
+// Deprecated: Use Scratch.ProtoReflect.Descriptor instead.
+func (*Scratch) Descriptor() ([]byte, []int) {
 	return file_scratch_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *ScratchRepository) GetRelativePath() string {
+func (x *Scratch) GetRelativePath() string {
 	if x != nil {
 		return x.RelativePath
 	}
 	return ""
 }
 
-func (x *ScratchRepository) GetOwner() string {
+func (x *Scratch) GetOwner() string {
 	if x != nil {
 		return x.Owner
 	}
 	return ""
 }
 
-func (x *ScratchRepository) GetCreatedAt() string {
+func (x *Scratch) GetCreatedAt() string {
 	if x != nil {
 		return x.CreatedAt
 	}
 	return ""
 }
 
-func (x *ScratchRepository) GetExpiresAt() string {
+func (x *Scratch) GetExpiresAt() string {
 	if x != nil {
 		return x.ExpiresAt
 	}
 	return ""
 }
 
-func (x *ScratchRepository) GetTtlSeconds() int64 {
+func (x *Scratch) GetTtlSeconds() int64 {
 	if x != nil {
 		return x.TtlSeconds
 	}
 	return 0
 }
 
-func (x *ScratchRepository) GetDefaultBranch() string {
+func (x *Scratch) GetDefaultBranch() string {
 	if x != nil {
 		return x.DefaultBranch
 	}
@@ -263,8 +263,8 @@ func (x *ScratchRepository) GetDefaultBranch() string {
 // ListScratchesRequest is a request for ListScratches.
 type ListScratchesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// storage is the storage whose scratch repositories are asked for. Empty
-	// lists every storage.
+	// storage is the storage whose scratches are asked for. Empty lists every
+	// storage.
 	Storage       string `protobuf:"bytes,1,opt,name=storage,proto3" json:"storage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -310,8 +310,8 @@ func (x *ListScratchesRequest) GetStorage() string {
 // ListScratchesResponse is a response for ListScratches.
 type ListScratchesResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// scratches are the scratch repositories, ascending by creation.
-	Scratches     []*ScratchRepository `protobuf:"bytes,1,rep,name=scratches,proto3" json:"scratches,omitempty"`
+	// scratches are the scratches of the storage, ascending by creation.
+	Scratches     []*Scratch `protobuf:"bytes,1,rep,name=scratches,proto3" json:"scratches,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -346,7 +346,7 @@ func (*ListScratchesResponse) Descriptor() ([]byte, []int) {
 	return file_scratch_proto_rawDescGZIP(), []int{4}
 }
 
-func (x *ListScratchesResponse) GetScratches() []*ScratchRepository {
+func (x *ListScratchesResponse) GetScratches() []*Scratch {
 	if x != nil {
 		return x.Scratches
 	}
@@ -356,7 +356,7 @@ func (x *ListScratchesResponse) GetScratches() []*ScratchRepository {
 // ExportScratchRequest is a request for ExportScratch.
 type ExportScratchRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// repository is the scratch repository whose archive is asked for.
+	// repository is the scratch whose archive is asked for.
 	Repository *Repository `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
 	// revision is the revision to archive, a commit, a branch or a tag. Empty
 	// takes the default branch.
@@ -458,7 +458,7 @@ func (x *ExportScratchResponse) GetData() []byte {
 // PublishScratchRequest is a request for PublishScratch.
 type PublishScratchRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// repository is the scratch repository whose archive is published.
+	// repository is the scratch whose archive is published.
 	Repository *Repository `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
 	// revision is the revision to archive, a commit, a branch or a tag. Empty
 	// takes the default branch.
@@ -579,7 +579,7 @@ func (x *PublishScratchResponse) GetCommit() string {
 // PromoteScratchRequest is a request for PromoteScratch.
 type PromoteScratchRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// repository is the scratch repository to promote.
+	// repository is the scratch to promote.
 	Repository    *Repository `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -696,8 +696,8 @@ const file_scratch_proto_rawDesc = "" +
 	"\x0edefault_branch\x18\x03 \x01(\tR\rdefaultBranch\x12\x1d\n" +
 	"\n" +
 	"expires_at\x18\x04 \x01(\tR\texpiresAt\x12\x14\n" +
-	"\x05owner\x18\x05 \x01(\tR\x05owner\"\xd4\x01\n" +
-	"\x11ScratchRepository\x12#\n" +
+	"\x05owner\x18\x05 \x01(\tR\x05owner\"\xca\x01\n" +
+	"\aScratch\x12#\n" +
 	"\rrelative_path\x18\x01 \x01(\tR\frelativePath\x12\x14\n" +
 	"\x05owner\x18\x02 \x01(\tR\x05owner\x12\x1d\n" +
 	"\n" +
@@ -708,9 +708,9 @@ const file_scratch_proto_rawDesc = "" +
 	"ttlSeconds\x12%\n" +
 	"\x0edefault_branch\x18\x06 \x01(\tR\rdefaultBranch\"0\n" +
 	"\x14ListScratchesRequest\x12\x18\n" +
-	"\astorage\x18\x01 \x01(\tR\astorage\"P\n" +
-	"\x15ListScratchesResponse\x127\n" +
-	"\tscratches\x18\x01 \x03(\v2\x19.gitaly.ScratchRepositoryR\tscratches\"l\n" +
+	"\astorage\x18\x01 \x01(\tR\astorage\"F\n" +
+	"\x15ListScratchesResponse\x12-\n" +
+	"\tscratches\x18\x01 \x03(\v2\x0f.gitaly.ScratchR\tscratches\"l\n" +
 	"\x14ExportScratchRequest\x128\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\v2\x12.gitaly.RepositoryB\x04\x98\xc6,\x01R\n" +
@@ -759,7 +759,7 @@ var file_scratch_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_scratch_proto_goTypes = []any{
 	(*CreateScratchRequest)(nil),   // 0: gitaly.CreateScratchRequest
 	(*CreateScratchResponse)(nil),  // 1: gitaly.CreateScratchResponse
-	(*ScratchRepository)(nil),      // 2: gitaly.ScratchRepository
+	(*Scratch)(nil),                // 2: gitaly.Scratch
 	(*ListScratchesRequest)(nil),   // 3: gitaly.ListScratchesRequest
 	(*ListScratchesResponse)(nil),  // 4: gitaly.ListScratchesResponse
 	(*ExportScratchRequest)(nil),   // 5: gitaly.ExportScratchRequest
@@ -772,7 +772,7 @@ var file_scratch_proto_goTypes = []any{
 }
 var file_scratch_proto_depIdxs = []int32{
 	11, // 0: gitaly.CreateScratchResponse.repository:type_name -> gitaly.Repository
-	2,  // 1: gitaly.ListScratchesResponse.scratches:type_name -> gitaly.ScratchRepository
+	2,  // 1: gitaly.ListScratchesResponse.scratches:type_name -> gitaly.Scratch
 	11, // 2: gitaly.ExportScratchRequest.repository:type_name -> gitaly.Repository
 	11, // 3: gitaly.PublishScratchRequest.repository:type_name -> gitaly.Repository
 	11, // 4: gitaly.PromoteScratchRequest.repository:type_name -> gitaly.Repository

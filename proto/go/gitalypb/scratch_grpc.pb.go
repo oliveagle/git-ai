@@ -30,33 +30,33 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// ScratchService manages the scratch repositories of the storage: temporary
+// ScratchService manages the scratches of the storage: temporary
 // repositories with a UUID name and a short life (doc/graft/PLAN17.md). An
-// agent creates a scratch repository, works in it like any repository, and
-// exports it when it is done; an operator publishes it to the object store
-// and promotes it to a formal repository. The scratch lifecycle is a
-// property of the storage core: a scratch repository is a row with
-// kind='scratch', an expiry and an owner.
+// agent creates a scratch, works in it like any repository, and exports it
+// when it is done; an operator publishes it to the object store and promotes
+// it to a formal repository. The scratch lifecycle is a property of the
+// storage core: a scratch is a row with kind='scratch', an expiry and an
+// owner.
 type ScratchServiceClient interface {
-	// CreateScratch creates a scratch repository: a repository whose relative
-	// path is a UUID, born kind='scratch' with an expiry, registered in the
-	// storage core with a first changeset holding its HEAD. The initial commit
-	// is made by the client afterwards, like graft repo create --initial-commit.
+	// CreateScratch creates a scratch: a repository whose relative path is a
+	// UUID, born kind='scratch' with an expiry, registered in the storage core
+	// with a first changeset holding its HEAD. The initial commit is made by
+	// the client afterwards, like graft repo create --initial-commit.
 	CreateScratch(ctx context.Context, in *CreateScratchRequest, opts ...grpc.CallOption) (*CreateScratchResponse, error)
-	// ListScratches lists the scratch repositories of the storage and how long
-	// until each one expires.
+	// ListScratches lists the scratches of the storage and how long until each
+	// one expires.
 	ListScratches(ctx context.Context, in *ListScratchesRequest, opts ...grpc.CallOption) (*ListScratchesResponse, error)
-	// ExportScratch streams a tar archive of a revision of a scratch
-	// repository: the bytes `git archive --format=tar <revision>` writes.
+	// ExportScratch streams a tar archive of a revision of a scratch: the
+	// bytes `git archive --format=tar <revision>` writes.
 	ExportScratch(ctx context.Context, in *ExportScratchRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ExportScratchResponse], error)
 	// PublishScratch uploads the tar archive of a revision to the object store
-	// of the storage core, under a key that names the repository and the
-	// commit, and returns the key and a URL. It is the artifact-repository
-	// step: the object store is the artifact store of the deployment.
+	// of the storage core, under a key that names the scratch and the commit,
+	// and returns the key and a URL. It is the artifact-repository step: the
+	// object store is the artifact store of the deployment.
 	PublishScratch(ctx context.Context, in *PublishScratchRequest, opts ...grpc.CallOption) (*PublishScratchResponse, error)
-	// PromoteScratch takes a scratch repository out of the scratch lifecycle:
-	// its kind becomes 'formal', its expiry clears, and the mirror policy
-	// applies to it from then on. The relative path stays.
+	// PromoteScratch takes a scratch out of the scratch lifecycle: its kind
+	// becomes 'formal', its expiry clears, and the mirror policy applies to it
+	// from then on. The relative path stays.
 	PromoteScratch(ctx context.Context, in *PromoteScratchRequest, opts ...grpc.CallOption) (*PromoteScratchResponse, error)
 }
 
@@ -131,33 +131,33 @@ func (c *scratchServiceClient) PromoteScratch(ctx context.Context, in *PromoteSc
 // All implementations must embed UnimplementedScratchServiceServer
 // for forward compatibility.
 //
-// ScratchService manages the scratch repositories of the storage: temporary
+// ScratchService manages the scratches of the storage: temporary
 // repositories with a UUID name and a short life (doc/graft/PLAN17.md). An
-// agent creates a scratch repository, works in it like any repository, and
-// exports it when it is done; an operator publishes it to the object store
-// and promotes it to a formal repository. The scratch lifecycle is a
-// property of the storage core: a scratch repository is a row with
-// kind='scratch', an expiry and an owner.
+// agent creates a scratch, works in it like any repository, and exports it
+// when it is done; an operator publishes it to the object store and promotes
+// it to a formal repository. The scratch lifecycle is a property of the
+// storage core: a scratch is a row with kind='scratch', an expiry and an
+// owner.
 type ScratchServiceServer interface {
-	// CreateScratch creates a scratch repository: a repository whose relative
-	// path is a UUID, born kind='scratch' with an expiry, registered in the
-	// storage core with a first changeset holding its HEAD. The initial commit
-	// is made by the client afterwards, like graft repo create --initial-commit.
+	// CreateScratch creates a scratch: a repository whose relative path is a
+	// UUID, born kind='scratch' with an expiry, registered in the storage core
+	// with a first changeset holding its HEAD. The initial commit is made by
+	// the client afterwards, like graft repo create --initial-commit.
 	CreateScratch(context.Context, *CreateScratchRequest) (*CreateScratchResponse, error)
-	// ListScratches lists the scratch repositories of the storage and how long
-	// until each one expires.
+	// ListScratches lists the scratches of the storage and how long until each
+	// one expires.
 	ListScratches(context.Context, *ListScratchesRequest) (*ListScratchesResponse, error)
-	// ExportScratch streams a tar archive of a revision of a scratch
-	// repository: the bytes `git archive --format=tar <revision>` writes.
+	// ExportScratch streams a tar archive of a revision of a scratch: the
+	// bytes `git archive --format=tar <revision>` writes.
 	ExportScratch(*ExportScratchRequest, grpc.ServerStreamingServer[ExportScratchResponse]) error
 	// PublishScratch uploads the tar archive of a revision to the object store
-	// of the storage core, under a key that names the repository and the
-	// commit, and returns the key and a URL. It is the artifact-repository
-	// step: the object store is the artifact store of the deployment.
+	// of the storage core, under a key that names the scratch and the commit,
+	// and returns the key and a URL. It is the artifact-repository step: the
+	// object store is the artifact store of the deployment.
 	PublishScratch(context.Context, *PublishScratchRequest) (*PublishScratchResponse, error)
-	// PromoteScratch takes a scratch repository out of the scratch lifecycle:
-	// its kind becomes 'formal', its expiry clears, and the mirror policy
-	// applies to it from then on. The relative path stays.
+	// PromoteScratch takes a scratch out of the scratch lifecycle: its kind
+	// becomes 'formal', its expiry clears, and the mirror policy applies to it
+	// from then on. The relative path stays.
 	PromoteScratch(context.Context, *PromoteScratchRequest) (*PromoteScratchResponse, error)
 	mustEmbedUnimplementedScratchServiceServer()
 }

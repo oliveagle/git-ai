@@ -133,9 +133,9 @@ var agentNeverAllowedMethods = map[string]struct{}{
 //     rules the server enforces and the decision the hook would make on an
 //     update of a branch. It writes nothing.
 //   - ScratchService: CreateScratch, ListScratches and ExportScratch
-//     (doc/graft/PLAN17.md). An agent creates a scratch repository whose name
-//     is a UUID the server generates and whose life is short; the publish and
-//     promote RPCs stay operator-only.
+//     (doc/graft/PLAN17.md). An agent creates a scratch whose name is a UUID
+//     the server generates and whose life is short; the publish and promote
+//     RPCs stay operator-only.
 //
 // Health checks are not in the list: they are answered without authentication.
 //
@@ -183,9 +183,9 @@ func buildBuiltinAgentRPCs() map[string]struct{} {
 	add(gitalypb.OperationService_UserCommitFiles_FullMethodName)
 	add(gitalypb.OperationService_UserCreateBranch_FullMethodName)
 	add(gitalypb.OperationService_UserDeleteBranch_FullMethodName)
-	// ScratchService: an agent may create a scratch repository (its name is a
+	// ScratchService: an agent may create a scratch (its name is a
 	// UUID the server generates, it is born with an expiry, and it is never a
-	// formal repository), list the scratch repositories and export one. The
+	// formal repository), list the scratches and export one. The
 	// publish and promote RPCs stay operator-only (doc/graft/PLAN17.md).
 	add(gitalypb.ScratchService_CreateScratch_FullMethodName)
 	add(gitalypb.ScratchService_ListScratches_FullMethodName)

@@ -14,7 +14,7 @@ import (
 
 // TestScratchWithTheCLI runs the whole scratch life with the real graft
 // binary against a real server in authoritative mode (doc/graft/PLAN17.md):
-// the operator creates a scratch repository (a UUID name, an expiry), an
+// the operator creates a scratch (a UUID name, an expiry), an
 // agent clones it and lands a change on it, the operator lists it, exports
 // its tar archive, publishes it to the object store and promotes it to a
 // formal repository, and the scratch listing no longer shows it.
@@ -34,25 +34,25 @@ func TestScratchWithTheCLI(t *testing.T) {
 	operator := append(append([]string{}, base...), "GRAFT_TOKEN="+sharedTestToken)
 	agent := append(append([]string{}, base...), "GRAFT_AGENT_KEY="+n.tokens[workerName(0)])
 
-	// An agent may create a scratch repository (the one creation it may do),
+	// An agent may create a scratch (the one creation it may do),
 	// and the initial commit is made through the operations policy.
 	agentOut := runGraft(t, bin, agent, "scratch", "create", "--ttl", "1h", "--json")
 	var agentCreated struct {
-		Repository    string `json:"repository"`
+		Scratch       string `json:"scratch"`
 		DefaultBranch string `json:"default_branch"`
 		InitialCommit string `json:"initial_commit"`
 		Owner         string `json:"owner"`
 		ExpiresAt     string `json:"expires_at"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(agentOut), &agentCreated))
-	require.NotEmpty(t, agentCreated.Repository)
+	require.NotEmpty(t, agentCreated.Scratch)
 	require.Equal(t, "main", agentCreated.DefaultBranch)
 	require.NotEmpty(t, agentCreated.InitialCommit)
 	require.Equal(t, workerName(0), agentCreated.Owner, "the caller's identity is recorded")
 	require.NotEmpty(t, agentCreated.ExpiresAt)
-	rel := agentCreated.Repository
+	rel := agentCreated.Scratch
 
-	// The agent clones the scratch repository and lands a change on it.
+	// The agent clones the scratch and lands a change on it.
 	dir := filepath.Join(t.TempDir(), "scratch")
 	runGraft(t, bin, agent, "clone", n.clientCfg.SocketPath, rel, dir, "--branch", "main")
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "tool.sh"), []byte("#!/bin/sh\necho hi\n"), 0o755))
@@ -73,7 +73,7 @@ func TestScratchWithTheCLI(t *testing.T) {
 	assertTarContains(t, tarPath, "tool.sh", "README.md")
 
 	// The operator publishes the archive to the object store of the storage
-	// core and gets a key that names the repository and the commit.
+	// core and gets a key that names the scratch and the commit.
 	pubOut := runGraft(t, bin, operator, "scratch", "publish", rel, "--json")
 	var published struct {
 		Key    string `json:"key"`
@@ -83,7 +83,7 @@ func TestScratchWithTheCLI(t *testing.T) {
 	require.Contains(t, published.Key, "artifacts/"+rel+"/"+landed+".tar", "the key names the repository and the commit")
 	require.Equal(t, landed, published.Commit)
 
-	// The operator promotes the scratch repository: it leaves the scratch
+	// The operator promotes the scratch: it leaves the scratch
 	// listing and takes the attributes of a formal repository.
 	runGraft(t, bin, operator, "scratch", "promote", rel)
 	listOut = runGraft(t, bin, operator, "scratch", "list", "--json")
@@ -118,7 +118,7 @@ func assertTarContains(t *testing.T, path string, names ...string) {
 }
 
 // TestScratchSweepArchivesTheExpired runs the whole sweep with the real
-// binary: a scratch repository created with a short TTL is past its expiry
+// binary: a scratch created with a short TTL is past its expiry
 // once the TTL passes, the operator sweeps it, and it is archived through the
 // archive lifecycle — it leaves the scratch listing, its row stays, and it
 // waits for the archive purge (doc/graft/PLAN17.md, the sweep).
@@ -137,14 +137,14 @@ func TestScratchSweepArchivesTheExpired(t *testing.T) {
 	)
 	operator := append(append([]string{}, base...), "GRAFT_TOKEN="+sharedTestToken)
 
-	// A scratch repository that lives two seconds.
+	// A scratch that lives two seconds.
 	out := runGraft(t, bin, operator, "scratch", "create", "--ttl", "2s", "--json")
 	var created struct {
-		Repository string `json:"repository"`
-		ExpiresAt  string `json:"expires_at"`
+		Scratch   string `json:"scratch"`
+		ExpiresAt string `json:"expires_at"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(out), &created))
-	rel := created.Repository
+	rel := created.Scratch
 	require.NotEmpty(t, rel)
 
 	// Wait for the expiry to pass, then sweep.
@@ -170,5 +170,5 @@ func TestScratchSweepArchivesTheExpired(t *testing.T) {
 
 	state, err := n.operator(t, rel).StorageState(n.ctx)
 	require.NoError(t, err)
-	require.True(t, state.Archived, "the swept scratch repository is archived, not deleted")
+	require.True(t, state.Archived, "the swept scratch is archived, not deleted")
 }

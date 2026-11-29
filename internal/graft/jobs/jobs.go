@@ -65,7 +65,7 @@ type Options struct {
 	// Import is the import of the state of a remote repository into the
 	// storage core.
 	Import ImportOptions
-	// Scratch is the sweep of the expired scratch repositories of the node.
+	// Scratch is the sweep of the expired scratches of the node.
 	Scratch ScratchOptions
 }
 
@@ -147,7 +147,7 @@ type ScratchOptions struct {
 	Address string
 	// Token is the shared token of the operator.
 	Token string
-	// Storage is the storage the scratch repositories live in.
+	// Storage is the storage the scratches live in.
 	Storage string
 }
 

@@ -21,7 +21,7 @@
 //     branch that must not exist yet. Create needs the shared token; agents
 //     may call Head, HasReferences, ReferenceExists, ZeroOID and CreateBranch
 //     (the server allows the two extra reads to agents).
-//   - CreateScratch creates a scratch repository: a UUID name, a short life
+//   - CreateScratch creates a scratch: a UUID name, a short life
 //     (doc/graft/PLAN17.md). It is the one repository creation an agent may
 //     perform. ListScratches lists them and ExportScratch streams the tar
 //     archive of a revision; PublishScratch (the artifact-repository step)

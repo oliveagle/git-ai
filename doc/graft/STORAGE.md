@@ -285,13 +285,13 @@ graft storage verify -address unix:/var/opt/graft/run/gitaly.sock -repo group/pr
 `--json` prints one JSON object. `verify` exits with an error when a reference
 diverges or the connectivity check fails.
 
-### Scratch repositories
+### Scratches
 
-A **scratch repository** is a repository whose row carries `kind = 'scratch'`,
+A **scratch** is a repository whose row carries `kind = 'scratch'`,
 `expires_at` and `owner` (PLAN17). It is the temporary repository of the
 storage: a UUID name, a short life, no mirror requirement. The scratch
 lifecycle acts only on `kind = 'scratch'`, so an agent can never turn a formal
-repository into a scratch one — `kind` is written at creation and only
+repository into a scratch — `kind` is written at creation and only
 `PromoteScratch` changes it.
 
 - `ScratchService/CreateScratch` creates the repository (a UUID relative path,
@@ -300,9 +300,9 @@ repository into a scratch one — `kind` is written at creation and only
   transaction as the first changeset that records its HEAD. The client then
   makes the initial commit. It is the one repository creation an agent may
   perform.
-- `ListScratches` lists the live scratch repositories (an archived one is in
-  the archive, not in the listing) and `ExportScratch` streams the tar
-  archive of a revision.
+- `ListScratches` lists the live scratches (an archived one is in the
+  archive, not in the listing) and `ExportScratch` streams the tar archive of
+  a revision.
 - `PublishScratch` uploads that archive to the object store under
   `artifacts/<repository>/<commit>.tar` — the artifact-repository step — and
   `PromoteScratch` flips the row to `kind = 'formal'`, clears the expiry and

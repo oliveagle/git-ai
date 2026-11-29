@@ -205,17 +205,16 @@ Git hooks use private.
 - Creating a repository (`graft repo create`, `Repo.Create` in the SDK) needs
   the shared token: agents may not create repositories. In shadow mode the new
   repository is not tracked until `graft storage import`.
-- A **scratch repository** (doc/graft/PLAN17.md) is the one creation an agent
-  may perform: `graft scratch create` makes a repository whose name is a UUID
-  and whose life is a TTL. It is not less secure for being a scratch — it is a
+- A **scratch** (doc/graft/PLAN17.md) is the one creation an agent may
+  perform: `graft scratch create` makes a repository whose name is a UUID and
+  whose life is a TTL. It is not less secure for being a scratch — it is a
   normal repository of the storage core — what is relaxed is the naming, the
   lifecycle and the mirror requirement. The name cannot be chosen (a UUID is
-  generated), an existing repository can never be turned into a scratch one
+  generated), an existing repository can never be turned into a scratch
   (`kind` is written at creation), and only `PromoteScratch` changes it back.
-  A scratch repository is exempt from the mirror policy; a promoted one takes
-  the policy from its first push on. There is no rename on promotion: the
-  relative path (the UUID) stays, and renaming under a proper name is a future
-  step.
+  A scratch is exempt from the mirror policy; a promoted one takes the policy
+  from its first push on. There is no rename on promotion: the relative path
+  (the UUID) stays, and renaming under a proper name is a future step.
 - `graft clone` needs the branch to exist. An empty repository cannot be cloned:
   `graft repo create --initial-commit` gives it a first commit.
 - Durability of written objects assumes a local journaling filesystem, ext4 (in

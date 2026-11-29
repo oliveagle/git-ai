@@ -13,18 +13,18 @@ import (
 
 // The names of the activity and the workflow of the scratch sweep.
 const (
-	// ActivityScratchSweep archives the expired scratch repositories.
+	// ActivityScratchSweep archives the expired scratches.
 	ActivityScratchSweep = "ScratchSweep"
-	// WorkflowScratchSweep is the sweep of the expired scratch repositories.
+	// WorkflowScratchSweep is the sweep of the expired scratches.
 	WorkflowScratchSweep = "ScratchSweep"
 )
 
-// ScratchSweepInput asks for the expired scratch repositories to be swept.
+// ScratchSweepInput asks for the expired scratches to be swept.
 type ScratchSweepInput struct{}
 
 // ScratchSweepResult is what a sweep did.
 type ScratchSweepResult struct {
-	// Scratches is how many scratch repositories the storage held.
+	// Scratches is how many scratches the storage held.
 	Scratches int `json:"scratches"`
 	// Expired is how many were past their expiry.
 	Expired int `json:"expired"`
@@ -34,7 +34,7 @@ type ScratchSweepResult struct {
 	Tasks []scratchsweep.Task `json:"tasks,omitempty"`
 }
 
-// ScratchSweepWorkflow sweeps the expired scratch repositories of the
+// ScratchSweepWorkflow sweeps the expired scratches of the
 // storage: it archives each one through the archive lifecycle, never deletes
 // directly (doc/graft/PLAN17.md, the sweep). A failure of one archive is a
 // task of the run, not a failure of the sweep: the next run tries it again.
@@ -48,7 +48,7 @@ func ScratchSweepWorkflow(ctx workflow.Context, in ScratchSweepInput) (ScratchSw
 	return result, err
 }
 
-// ScratchSweep archives the expired scratch repositories of the storage the
+// ScratchSweep archives the expired scratches of the storage the
 // worker names. The archiving of one repository is bounded, so that a server
 // that hangs cannot hold the sweep.
 func (a Activities) ScratchSweep(ctx context.Context, in ScratchSweepInput) (ScratchSweepResult, error) {
@@ -74,7 +74,7 @@ func (a Activities) ScratchSweep(ctx context.Context, in ScratchSweepInput) (Scr
 }
 
 // scratchSweepTimeout bounds one sweep: the archiving of every expired
-// scratch repository of the storage, each one bounded by the runner.
+// scratch of the storage, each one bounded by the runner.
 const scratchSweepTimeout = 10 * time.Minute
 
 // scratchSweepRetryPolicy is how a sweep is retried: a server that was busy

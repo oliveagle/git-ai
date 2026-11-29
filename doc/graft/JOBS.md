@@ -36,7 +36,7 @@ must run where the file is.
 | `graft-local-backup-gate` | 23 minutes past every hour | runs the gate of the local repositories of the workstation |
 | `graft-local-backup-full` | 02:00 on Sunday | backs the checkouts of the workstation up completely |
 | `graft-local-backup-incremental` | 02:00, Monday to Saturday | backs the checkouts up since the last backup |
-| `graft-scratch-sweep` | every 30 minutes | archives the expired scratch repositories through the archive lifecycle (PLAN17), so a super admin can purge them after the retention |
+| `graft-scratch-sweep` | every 30 minutes | archives the expired scratches through the archive lifecycle (PLAN17), so a super admin can purge them after the retention |
 
 The minutes are the minutes the cron of the node used. The schedules name the
 time zone of the node (`Asia/Shanghai`), because the cron of Temporal is UTC

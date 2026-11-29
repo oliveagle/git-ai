@@ -1,9 +1,9 @@
 // Package scratch implements the ScratchService: the temporary repositories
 // of the storage with a UUID name and a short life (doc/graft/PLAN17.md). A
-// scratch repository is a normal repository of the storage core, born
-// kind='scratch' with an expiry; an agent creates one, works in it like any
-// repository, and exports it when it is done, and an operator publishes it to
-// the object store or promotes it to a formal repository.
+// scratch is a normal repository of the storage core, born kind='scratch'
+// with an expiry; an agent creates one, works in it like any repository, and
+// exports it when it is done, and an operator publishes it to the object
+// store or promotes it to a formal repository.
 package scratch
 
 import (
@@ -28,10 +28,10 @@ import (
 	"github.com/feder-cr/git-ai/streamio"
 )
 
-// maxScratchTTL is the longest life a scratch repository may be given. An
-// agent could otherwise create a scratch repository with a life of a century
-// and work forever without a mirror (a scratch repository is exempt from the
-// mirror policy): the cap keeps a scratch repository temporary.
+// maxScratchTTL is the longest life a scratch may be given. An agent could
+// otherwise create a scratch with a life of a century and work forever
+// without a mirror (a scratch is exempt from the mirror policy): the cap
+// keeps a scratch temporary.
 const maxScratchTTL = 7 * 24 * time.Hour
 
 // server implements the ScratchService.
@@ -45,19 +45,19 @@ func NewServer(deps *service.Dependencies) gitalypb.ScratchServiceServer {
 	return &server{deps: deps}
 }
 
-// CreateScratch creates a scratch repository: a repository whose relative
-// path is a UUID, born kind='scratch' with an expiry, registered in the
-// storage core with a first changeset holding its HEAD. The initial commit is
-// made by the client afterwards, like graft repo create --initial-commit.
+// CreateScratch creates a scratch: a repository whose relative path is a
+// UUID, born kind='scratch' with an expiry, registered in the storage core
+// with a first changeset holding its HEAD. The initial commit is made by the
+// client afterwards, like graft repo create --initial-commit.
 func (s *server) CreateScratch(ctx context.Context, req *gitalypb.CreateScratchRequest) (*gitalypb.CreateScratchResponse, error) {
 	if s.deps.GraftStorage == nil {
-		return nil, structerr.NewFailedPrecondition("the storage core is off: a scratch repository needs the storage core")
+		return nil, structerr.NewFailedPrecondition("the storage core is off: a scratch needs the storage core")
 	}
 
 	storageName := strings.TrimSpace(req.GetStorage())
 	if storageName == "" {
 		if len(s.deps.Cfg.Storages) == 0 {
-			return nil, structerr.NewFailedPrecondition("the server has no storage to create the scratch repository on")
+			return nil, structerr.NewFailedPrecondition("the server has no storage to create the scratch on")
 		}
 		storageName = s.deps.Cfg.Storages[0].Name
 	}
@@ -72,10 +72,10 @@ func (s *server) CreateScratch(ctx context.Context, req *gitalypb.CreateScratchR
 
 	ttl := time.Duration(req.GetTtlSeconds()) * time.Second
 	if ttl < 0 {
-		return nil, structerr.NewInvalidArgument("a scratch repository cannot expire in the past: ttl_seconds %d", req.GetTtlSeconds())
+		return nil, structerr.NewInvalidArgument("a scratch cannot expire in the past: ttl_seconds %d", req.GetTtlSeconds())
 	}
 	if ttl > maxScratchTTL {
-		return nil, structerr.NewInvalidArgument("a scratch repository lives at most %s, not %s", maxScratchTTL, ttl)
+		return nil, structerr.NewInvalidArgument("a scratch lives at most %s, not %s", maxScratchTTL, ttl)
 	}
 
 	relativePath := uuid.NewString() + ".git"
@@ -103,10 +103,10 @@ func (s *server) CreateScratch(ctx context.Context, req *gitalypb.CreateScratchR
 		repoutil.WithReferenceBackend(git.ReferenceBackendReftables),
 		repoutil.WithObjectHash(git.ObjectHashSHA1),
 	); err != nil {
-		return nil, structerr.NewInternal("creating the scratch repository: %w", err)
+		return nil, structerr.NewInternal("creating the scratch: %w", err)
 	}
 
-	// Register the repository in the storage core, born a scratch repository,
+	// Register the repository in the storage core, born a scratch,
 	// with a first changeset holding its HEAD, and write the local watermark
 	// so that the catch-up recognizes the local copy.
 	local := s.deps.LocalRepositoryFactory.Build(repo)
@@ -136,10 +136,10 @@ func (s *server) CreateScratch(ctx context.Context, req *gitalypb.CreateScratchR
 		},
 	})
 	if errors.Is(err, corestore.ErrRepositoryExists) {
-		return nil, structerr.NewAlreadyExists("the scratch repository exists already")
+		return nil, structerr.NewAlreadyExists("the scratch exists already")
 	}
 	if err != nil {
-		return nil, structerr.NewInternal("storage core: register the scratch repository: %w", err)
+		return nil, structerr.NewInternal("storage core: register the scratch: %w", err)
 	}
 
 	if path, err := s.deps.StorageLocator.GetRepoPath(ctx, repo, storage.WithRepositoryVerificationSkipped()); err == nil {
@@ -160,8 +160,8 @@ func (s *server) CreateScratch(ctx context.Context, req *gitalypb.CreateScratchR
 	}, nil
 }
 
-// ListScratches lists the scratch repositories of the storage and how long
-// until each one expires.
+// ListScratches lists the scratches of the storage and how long until each
+// one expires.
 func (s *server) ListScratches(ctx context.Context, req *gitalypb.ListScratchesRequest) (*gitalypb.ListScratchesResponse, error) {
 	if s.deps.GraftStorage == nil {
 		return nil, structerr.NewFailedPrecondition("the storage core is off")
@@ -169,12 +169,12 @@ func (s *server) ListScratches(ctx context.Context, req *gitalypb.ListScratchesR
 
 	repos, err := s.deps.GraftStorage.Meta.ListScratches(ctx, req.GetStorage())
 	if err != nil {
-		return nil, structerr.NewInternal("storage core: list the scratch repositories: %w", err)
+		return nil, structerr.NewInternal("storage core: list the scratches: %w", err)
 	}
 
-	scratches := make([]*gitalypb.ScratchRepository, 0, len(repos))
+	scratches := make([]*gitalypb.Scratch, 0, len(repos))
 	for _, r := range repos {
-		scratches = append(scratches, &gitalypb.ScratchRepository{
+		scratches = append(scratches, &gitalypb.Scratch{
 			RelativePath: r.Key.RelativePath,
 			Owner:        r.ScratchOwner,
 			CreatedAt:    r.CreatedAt.UTC().Format(time.RFC3339),
@@ -185,7 +185,7 @@ func (s *server) ListScratches(ctx context.Context, req *gitalypb.ListScratchesR
 	return &gitalypb.ListScratchesResponse{Scratches: scratches}, nil
 }
 
-// ExportScratch streams a tar archive of a revision of a repository: the
+// ExportScratch streams a tar archive of a revision of a scratch: the
 // bytes `git archive --format=tar <revision>` writes.
 func (s *server) ExportScratch(req *gitalypb.ExportScratchRequest, stream gitalypb.ScratchService_ExportScratchServer) error {
 	ctx := stream.Context()
@@ -221,10 +221,10 @@ func (s *server) ExportScratch(req *gitalypb.ExportScratchRequest, stream gitaly
 	return archiveCommand.Wait()
 }
 
-// PublishScratch uploads the tar archive of a revision of a scratch
-// repository to the object store of the storage core, under a key that names
-// the repository and the commit, and returns the key. It is the
-// artifact-repository step (doc/graft/PLAN17.md).
+// PublishScratch uploads the tar archive of a revision of a scratch to the
+// object store of the storage core, under a key that names the scratch and
+// the commit, and returns the key. It is the artifact-repository step
+// (doc/graft/PLAN17.md).
 func (s *server) PublishScratch(ctx context.Context, req *gitalypb.PublishScratchRequest) (*gitalypb.PublishScratchResponse, error) {
 	if s.deps.GraftStorage == nil || s.deps.GraftStorage.Blobs == nil {
 		return nil, structerr.NewFailedPrecondition("the storage core is off: there is no object store to publish to")
@@ -237,7 +237,7 @@ func (s *server) PublishScratch(ctx context.Context, req *gitalypb.PublishScratc
 	case err != nil:
 		return nil, structerr.NewUnavailable("storage core: read the repository: %w", err)
 	case record.Kind != "scratch":
-		return nil, structerr.NewFailedPrecondition("the repository %s is not a scratch repository: publish the artifacts of a scratch repository, and promote it once it is done", req.GetRepository().GetRelativePath())
+		return nil, structerr.NewFailedPrecondition("the repository %s is not a scratch: publish the artifacts of a scratch, and promote it once it is done", req.GetRepository().GetRelativePath())
 	}
 
 	revision := strings.TrimSpace(req.GetRevision())
@@ -279,9 +279,9 @@ func (s *server) PublishScratch(ctx context.Context, req *gitalypb.PublishScratc
 	return &gitalypb.PublishScratchResponse{Key: key, Commit: commit.String()}, nil
 }
 
-// PromoteScratch takes a scratch repository out of the scratch lifecycle: its
-// kind becomes 'formal', its expiry clears, and the mirror policy applies to
-// it from then on.
+// PromoteScratch takes a scratch out of the scratch lifecycle: its kind
+// becomes 'formal', its expiry clears, and the mirror policy applies to it
+// from then on.
 func (s *server) PromoteScratch(ctx context.Context, req *gitalypb.PromoteScratchRequest) (*gitalypb.PromoteScratchResponse, error) {
 	if s.deps.GraftStorage == nil {
 		return nil, structerr.NewFailedPrecondition("the storage core is off")
@@ -292,9 +292,9 @@ func (s *server) PromoteScratch(ctx context.Context, req *gitalypb.PromoteScratc
 	case errors.Is(err, corestore.ErrRepositoryNotFound):
 		return nil, structerr.NewNotFound("the repository %s is not known to the storage core", req.GetRepository().GetRelativePath())
 	case errors.Is(err, corestore.ErrRepositoryNotScratch):
-		return nil, structerr.NewFailedPrecondition("the repository %s is not a scratch repository", req.GetRepository().GetRelativePath())
+		return nil, structerr.NewFailedPrecondition("the repository %s is not a scratch", req.GetRepository().GetRelativePath())
 	case err != nil:
-		return nil, structerr.NewInternal("storage core: promote the scratch repository: %w", err)
+		return nil, structerr.NewInternal("storage core: promote the scratch: %w", err)
 	}
 
 	return &gitalypb.PromoteScratchResponse{

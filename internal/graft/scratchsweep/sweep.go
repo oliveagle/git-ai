@@ -1,12 +1,11 @@
-// Package scratchsweep sweeps the expired scratch repositories of the
-// storage.
+// Package scratchsweep sweeps the expired scratches of the storage.
 //
-// A scratch repository lives a short life and is swept when its expiry
-// passes (doc/graft/PLAN17.md). The sweep lists the scratch repositories,
-// finds the ones whose expiry passed, and archives each through the archive
-// lifecycle (PLAN13): a swept scratch repository is archived and then purged
-// by the archive lifecycle, never deleted directly, so the archive retention
-// and the tombstone rules hold for it as for any repository.
+// A scratch lives a short life and is swept when its expiry passes
+// (doc/graft/PLAN17.md). The sweep lists the scratches, finds the ones whose
+// expiry passed, and archives each through the archive lifecycle (PLAN13): a
+// swept scratch is archived and then purged by the archive lifecycle, never
+// deleted directly, so the archive retention and the tombstone rules hold
+// for it as for any repository.
 //
 // One worker, two callers. The `graft scratch sweep` command runs it by
 // hand, and the Temporal job of a deployment runs it on a schedule. There is
@@ -24,7 +23,7 @@ import (
 	"github.com/feder-cr/git-ai/sdk"
 )
 
-// DefaultTaskTimeout bounds the archiving of one scratch repository, so that
+// DefaultTaskTimeout bounds the archiving of one scratch, so that
 // a server that hangs cannot hold the sweep — and with it the schedule of
 // every other scratch — for as long as its own client keeps waiting.
 const DefaultTaskTimeout = 2 * time.Minute
@@ -35,7 +34,7 @@ type Config struct {
 	Address string
 	// Token is the shared token of the operator.
 	Token string
-	// Storage is the storage the scratch repositories live in.
+	// Storage is the storage the scratches live in.
 	Storage string
 }
 
@@ -43,14 +42,14 @@ type Config struct {
 type Options struct {
 	// Storage overrides the storage of the configuration.
 	Storage string
-	// TaskTimeout bounds the archiving of one scratch repository. Zero takes
+	// TaskTimeout bounds the archiving of one scratch. Zero takes
 	// DefaultTaskTimeout.
 	TaskTimeout time.Duration
 }
 
 // Result is what a sweep did.
 type Result struct {
-	// Scratches is how many scratch repositories the storage held.
+	// Scratches is how many scratches the storage held.
 	Scratches int
 	// Expired is how many were past their expiry.
 	Expired int
@@ -60,12 +59,12 @@ type Result struct {
 	Tasks []Task
 }
 
-// Task is what the sweep did to one expired scratch repository.
+// Task is what the sweep did to one expired scratch.
 type Task struct {
-	// Repository is the relative path of the scratch repository.
-	Repository string
+	// Scratch is the relative path of the scratch.
+	Scratch string `json:"scratch"`
 	// Status is ok or failed.
-	Status string
+	Status string `json:"status"`
 	// Error is the reason of a failure.
 	Error string `json:"error,omitempty"`
 }
@@ -76,7 +75,7 @@ const (
 	TaskFailed = "failed"
 )
 
-// Runner sweeps the expired scratch repositories of a storage.
+// Runner sweeps the expired scratches of a storage.
 type Runner struct {
 	// Config reaches the storage core.
 	Config Config
@@ -85,7 +84,7 @@ type Runner struct {
 	Now func() time.Time
 }
 
-// Sweep archives the expired scratch repositories of the storage and returns
+// Sweep archives the expired scratches of the storage and returns
 // what it did. A repository whose expiry has not passed is left alone, and a
 // repository whose archive failed keeps its failure in the task and does not
 // stop the sweep.
@@ -103,7 +102,7 @@ func (r *Runner) Sweep(ctx context.Context, opts Options) (Result, error) {
 
 	scratches, err := client.ListScratches(ctx, pick(opts.Storage, r.Config.Storage))
 	if err != nil {
-		return Result{}, fmt.Errorf("scratch sweep: list the scratch repositories: %w", err)
+		return Result{}, fmt.Errorf("scratch sweep: list the scratches: %w", err)
 	}
 
 	result := Result{Scratches: len(scratches)}
@@ -114,7 +113,7 @@ func (r *Runner) Sweep(ctx context.Context, opts Options) (Result, error) {
 		}
 		result.Expired++
 
-		task := Task{Repository: scratch.RelativePath}
+		task := Task{Scratch: scratch.RelativePath}
 		archiveCtx, cancel := context.WithTimeout(ctx, timeout)
 		_, err := scratch.Repo.StorageArchive(archiveCtx)
 		cancel()

@@ -14,38 +14,38 @@ import (
 
 // ScratchOptions are the arguments of CreateScratch.
 type ScratchOptions struct {
-	// TTL is how long the scratch repository lives, from its creation. Zero
+	// TTL is how long the scratch lives, from its creation. Zero
 	// takes the server's default (doc/graft/PLAN17.md).
 	TTL time.Duration
 	// DefaultBranch is the branch that HEAD of the new repository points to.
 	// Empty takes "main".
 	DefaultBranch string
-	// Storage is the storage the scratch repository is created on. Empty
+	// Storage is the storage the scratch is created on. Empty
 	// takes the server's first storage.
 	Storage string
 }
 
-// Scratch is one scratch repository of the storage.
+// Scratch is one scratch of the storage.
 type Scratch struct {
 	// Repo is a handle to the repository.
 	Repo *Repo
-	// RelativePath is the repository's path relative to its storage.
+	// RelativePath is the scratch's path relative to its storage.
 	RelativePath string
-	// Owner is the identity that created the scratch repository.
+	// Owner is the identity that created the scratch.
 	Owner string
-	// CreatedAt is when the scratch repository was created.
+	// CreatedAt is when the scratch was created.
 	CreatedAt time.Time
-	// ExpiresAt is when the scratch repository is swept.
+	// ExpiresAt is when the scratch is swept.
 	ExpiresAt time.Time
-	// TTL is how long the scratch repository lives.
+	// TTL is how long the scratch lives.
 	TTL time.Duration
 	// DefaultBranch is the branch HEAD points to.
 	DefaultBranch string
 }
 
-// CreateScratch creates a scratch repository on the server: a repository
-// whose relative path is a UUID, born with an expiry. An agent may call it;
-// the repository is never a formal one (doc/graft/PLAN17.md).
+// CreateScratch creates a scratch on the server: a repository whose
+// relative path is a UUID, born with an expiry. An agent may call it; a
+// scratch is never a formal repository (doc/graft/PLAN17.md).
 func (c *Client) CreateScratch(ctx context.Context, opts ScratchOptions) (*Scratch, error) {
 	resp, err := gitalypb.NewScratchServiceClient(c.conn).CreateScratch(ctx, &gitalypb.CreateScratchRequest{
 		Storage:       opts.Storage,
@@ -77,8 +77,8 @@ func (c *Client) CreateScratch(ctx context.Context, opts ScratchOptions) (*Scrat
 	}, nil
 }
 
-// ListScratches lists the scratch repositories of the storage (of every
-// storage when storage is empty) and how long until each one expires.
+// ListScratches lists the scratches of the storage (of every storage when
+// storage is empty) and how long until each one expires.
 func (c *Client) ListScratches(ctx context.Context, storage string) ([]Scratch, error) {
 	resp, err := gitalypb.NewScratchServiceClient(c.conn).ListScratches(ctx, &gitalypb.ListScratchesRequest{Storage: storage})
 	if err != nil {
@@ -107,7 +107,7 @@ func (c *Client) ListScratches(ctx context.Context, storage string) ([]Scratch, 
 	return scratches, nil
 }
 
-// ExportScratch writes the tar archive of a revision of the repository to w:
+// ExportScratch writes the tar archive of a revision of the scratch to w:
 // the bytes `git archive --format=tar <revision>` writes. An empty revision
 // takes the default branch.
 func (r *Repo) ExportScratch(ctx context.Context, revision string, w io.Writer) error {
@@ -133,10 +133,10 @@ func (r *Repo) ExportScratch(ctx context.Context, revision string, w io.Writer) 
 	}
 }
 
-// PublishScratch uploads the tar archive of a revision of the scratch
-// repository to the object store of the storage core, under a key that names
-// the repository and the commit, and returns the key and the commit. An empty
-// revision takes the default branch. Publishing is an operator action.
+// PublishScratch uploads the tar archive of a revision of the scratch to
+// the object store of the storage core, under a key that names the scratch
+// and the commit, and returns the key and the commit. An empty revision
+// takes the default branch. Publishing is an operator action.
 func (r *Repo) PublishScratch(ctx context.Context, revision string) (key, commit string, err error) {
 	resp, err := gitalypb.NewScratchServiceClient(r.client.conn).PublishScratch(ctx, &gitalypb.PublishScratchRequest{
 		Repository: r.repository(),
@@ -148,7 +148,7 @@ func (r *Repo) PublishScratch(ctx context.Context, revision string) (key, commit
 	return resp.GetKey(), resp.GetCommit(), nil
 }
 
-// PromoteScratch takes the scratch repository out of the scratch lifecycle:
+// PromoteScratch takes the scratch out of the scratch lifecycle:
 // its kind becomes formal, its expiry clears, and the mirror policy applies
 // to it from then on. Promoting is an operator action.
 func (r *Repo) PromoteScratch(ctx context.Context) error {

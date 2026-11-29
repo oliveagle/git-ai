@@ -23,7 +23,7 @@ func TestScratchChecksItsArgumentsBeforeTheServer(t *testing.T) {
 	} {
 		code, _, stderr := runCLI(t, args...)
 		require.Equal(t, exitUsage, code, args)
-		require.Contains(t, stderr, "takes one repository path", args)
+		require.Contains(t, stderr, "takes one scratch", args)
 	}
 
 	// The subcommands that need a server refuse to run without one.

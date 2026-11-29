@@ -13,7 +13,7 @@ import (
 )
 
 // TestScratchSweepArchivesTheExpiredScratches runs the sweep workflow: the
-// activity archives the expired scratch repositories, and the history of the
+// activity archives the expired scratches, and the history of the
 // run says what it did.
 func TestScratchSweepArchivesTheExpiredScratches(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
@@ -26,8 +26,8 @@ func TestScratchSweepArchivesTheExpiredScratches(t *testing.T) {
 		Expired:   2,
 		Archived:  2,
 		Tasks: []scratchsweep.Task{
-			{Repository: "a.git", Status: scratchsweep.TaskOK},
-			{Repository: "b.git", Status: scratchsweep.TaskOK},
+			{Scratch: "a.git", Status: scratchsweep.TaskOK},
+			{Scratch: "b.git", Status: scratchsweep.TaskOK},
 		},
 	}, nil)
 

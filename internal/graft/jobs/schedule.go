@@ -37,7 +37,7 @@ const (
 	// ScheduleLocalBackupIncremental backs the checkouts up since the last
 	// one.
 	ScheduleLocalBackupIncremental = "graft-local-backup-incremental"
-	// ScheduleScratchSweep archives the expired scratch repositories.
+	// ScheduleScratchSweep archives the expired scratches.
 	ScheduleScratchSweep = "graft-scratch-sweep"
 )
 
@@ -158,7 +158,7 @@ func Schedules(o Options) []Schedule {
 	if o.Scratch.Address != "" {
 		schedules = append(schedules, Schedule{
 			ID:        ScheduleScratchSweep,
-			Title:     "archive the expired scratch repositories",
+			Title:     "archive the expired scratches",
 			Workflow:  WorkflowScratchSweep,
 			TaskQueue: o.TaskQueue,
 			Every:     30 * time.Minute,
