@@ -18,9 +18,15 @@
 //   - Create creates an empty repository. Head, HasReferences,
 //     ReferenceExists and ZeroOID are the exact reads that make a
 //     repository's first commit safe to retry, and CreateBranch creates a
-//     branch that must not exist yet. Create, ReferenceExists and ZeroOID
-//     need the shared token; agents may call Head, HasReferences and
-//     CreateBranch.
+//     branch that must not exist yet. Create needs the shared token; agents
+//     may call Head, HasReferences, ReferenceExists, ZeroOID and CreateBranch
+//     (the server allows the two extra reads to agents).
+//   - CreateScratch creates a scratch repository: a UUID name, a short life
+//     (doc/graft/PLAN17.md). It is the one repository creation an agent may
+//     perform. ListScratches lists them and ExportScratch streams the tar
+//     archive of a revision; PublishScratch (the artifact-repository step)
+//     and PromoteScratch (the move to a formal repository) are operator
+//     actions.
 //
 // Errors are standard gRPC errors. Structured details of landing and commit
 // failures are available through LandError, CommitFilesError and the Is*

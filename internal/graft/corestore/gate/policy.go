@@ -48,6 +48,13 @@ var AuthoritativeMutators = map[string]struct{}{
 	// no reference, so there is nothing to catch up and nothing to vote on.
 	"/gitaly.MirrorService/RegisterTarget":   {},
 	"/gitaly.MirrorService/UnregisterTarget": {},
+	// The scratch lifecycle (doc/graft/PLAN17.md): PublishScratch writes an
+	// archive to the object store and PromoteScratch flips a database row;
+	// neither moves a reference, so there is nothing to catch up or vote on,
+	// and the catch-up still runs first (a repository-scoped RPC), which is
+	// exactly what an archive of the latest state needs.
+	"/gitaly.ScratchService/PublishScratch": {},
+	"/gitaly.ScratchService/PromoteScratch": {},
 }
 
 // Passthrough are the services whose RPCs the gate never touches: the hook

@@ -141,6 +141,48 @@ func (n node) ffBranch(t *testing.T, repo *gitalypb.Repository, name string, oid
 	require.NoError(t, err)
 }
 
+// commitFiles lands a first commit on branch of repo through UserCommitFiles:
+// the first commit of a repository, whose branch is unborn before it.
+func (n node) commitFiles(t *testing.T, repo *gitalypb.Repository, branch, message string, entries ...gittest.TreeEntry) {
+	t.Helper()
+	stream, err := gitalypb.NewOperationServiceClient(n.conn).UserCommitFiles(n.ctx)
+	require.NoError(t, err)
+	require.NoError(t, stream.Send(&gitalypb.UserCommitFilesRequest{
+		UserCommitFilesRequestPayload: &gitalypb.UserCommitFilesRequest_Header{
+			Header: &gitalypb.UserCommitFilesRequestHeader{
+				Repository:    repo,
+				User:          gittest.TestUser,
+				BranchName:    []byte(branch),
+				CommitMessage: []byte(message),
+			},
+		},
+	}))
+	for _, entry := range entries {
+		require.NoError(t, stream.Send(&gitalypb.UserCommitFilesRequest{
+			UserCommitFilesRequestPayload: &gitalypb.UserCommitFilesRequest_Action{
+				Action: &gitalypb.UserCommitFilesAction{
+					UserCommitFilesActionPayload: &gitalypb.UserCommitFilesAction_Header{
+						Header: &gitalypb.UserCommitFilesActionHeader{
+							Action:   gitalypb.UserCommitFilesActionHeader_CREATE,
+							FilePath: []byte(entry.Path),
+						},
+					},
+				},
+			},
+		}))
+		require.NoError(t, stream.Send(&gitalypb.UserCommitFilesRequest{
+			UserCommitFilesRequestPayload: &gitalypb.UserCommitFilesRequest_Action{
+				Action: &gitalypb.UserCommitFilesAction{
+					UserCommitFilesActionPayload: &gitalypb.UserCommitFilesAction_Content{Content: []byte(entry.Content)},
+				},
+			},
+		}))
+	}
+	resp, err := stream.CloseAndRecv()
+	require.NoError(t, err)
+	require.NotEmpty(t, resp.GetBranchUpdate().GetCommitId())
+}
+
 func (n node) createReview(t *testing.T, s seed, head git.ObjectID) *gitalypb.Review {
 	t.Helper()
 	resp, err := gitalypb.NewReviewServiceClient(n.conn).CreateReview(n.ctx, &gitalypb.CreateReviewRequest{
@@ -735,6 +777,44 @@ func proofCases() map[string]func(t *testing.T, n node, s seed) {
 			targets, err := n.core.Mirrors.ListTargets(n.ctx, mirrorKeyOf(s.repo))
 			require.NoError(t, err)
 			require.Empty(t, targets)
+		},
+		"/gitaly.ScratchService/PublishScratch": func(t *testing.T, n node, s seed) {
+			// A scratch repository, a commit on its default branch, and the
+			// archive published to the object store: a repository-scoped
+			// mutator that moves no reference (doc/graft/PLAN17.md).
+			created, err := gitalypb.NewScratchServiceClient(n.conn).CreateScratch(n.ctx, &gitalypb.CreateScratchRequest{
+				Storage: s.repo.GetStorageName(),
+			})
+			require.NoError(t, err)
+			scratch := created.GetRepository()
+			n.commitFiles(t, scratch, "main", "add a file", gittest.TreeEntry{Path: "tool.sh", Mode: "100644", Content: "#!/bin/sh\necho hi\n"})
+			n.requireSameRefs(t, scratch)
+
+			pub, err := gitalypb.NewScratchServiceClient(n.conn).PublishScratch(n.ctx, &gitalypb.PublishScratchRequest{
+				Repository: scratch,
+				Revision:   "HEAD",
+			})
+			require.NoError(t, err)
+			require.True(t, strings.HasPrefix(pub.GetKey(), "artifacts/"+scratch.GetRelativePath()+"/"), "the key names the repository: %q", pub.GetKey())
+			require.NotEmpty(t, pub.GetCommit())
+		},
+		"/gitaly.ScratchService/PromoteScratch": func(t *testing.T, n node, s seed) {
+			created, err := gitalypb.NewScratchServiceClient(n.conn).CreateScratch(n.ctx, &gitalypb.CreateScratchRequest{
+				Storage: s.repo.GetStorageName(),
+			})
+			require.NoError(t, err)
+			scratch := created.GetRepository()
+
+			_, err = gitalypb.NewScratchServiceClient(n.conn).PromoteScratch(n.ctx, &gitalypb.PromoteScratchRequest{
+				Repository: scratch,
+			})
+			require.NoError(t, err)
+
+			rec, err := n.core.Meta.GetRepository(n.ctx, corestore.KeyOf(scratch))
+			require.NoError(t, err)
+			require.Equal(t, "formal", rec.Kind)
+			require.True(t, rec.ExpiresAt.IsZero(), "promotion clears the expiry")
+			require.Empty(t, rec.ScratchOwner, "promotion clears the owner")
 		},
 	}
 }
