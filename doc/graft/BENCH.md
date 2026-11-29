@@ -388,16 +388,24 @@ not change between the revision-selected and the tree-OID-selected runs;
 only the reads phase does — the tier now serves the listing from memory and
 the speedup is measurable at the same scale.
 
-A fresh run of the same runner at the same scale, one seed apart
-(20 agents x 5 changes, seed 7), after the scratch-report commit and the
-tree-OID reads phase, reproduces the record: the consistency phase landed
-83/100 locally and 100/100 remotely (the classic path's loss again), phase 2
-landed 64/100 locally and 76/100 remotely (36 failed, 24 conflicts locally),
-and the reads phase again showed the tier serving at 3x the direct median
-(77 objects, 1,372 bytes, cache median 2 ms against 7 ms direct), with the
-tier's own accounting at `tree_hits 5`, `object_hits 385`, `hit_rate 0.833`.
-The phases of the record are stable at every scale and every seed; what varies
-is the exact balance of the classic arm's loss, not the conclusion.
+Two fresh runs of the same runner at the same scale, one commit apart
+(20 agents x 5 changes; the first at seed 7, the second at seed 13, both after
+the scratch-report commit and the tree-OID reads phase), reproduce the record:
+
+- seed 7: the consistency phase landed 83/100 locally and 100/100 remotely
+  (17 failed locally); the contention phase landed 64/100 locally and 76/100
+  remotely (36 failed, 24 conflicts locally); reads phase served 77 objects
+  (1,372 bytes) with the cache median at 2 ms against 7 ms direct — 3x.
+- seed 13: the consistency phase landed 85/100 locally and 100/100 remotely
+  (15 failed locally); the contention phase landed 65/100 locally and 76/100
+  remotely (35 failed, 24 conflicts locally); reads phase served 77 objects
+  (1,373 bytes) with the cache median at 1 ms against 5 ms direct — 5x.
+
+Both runs' tiers hold the same steady-state accounting: `tree_hits 5`,
+`object_hits 385`, `object_misses 77`, `hit_rate 0.833` — the listing is
+served from memory on every timed pass and the object reads hit the in-memory
+LRU. The phases of the record are stable at every seed; what varies is the
+exact balance of the classic arm's loss, not the conclusion.
 
 ### Phase 3 (reads) — the cache tier
 
