@@ -65,6 +65,8 @@ type Options struct {
 	// Import is the import of the state of a remote repository into the
 	// storage core.
 	Import ImportOptions
+	// Scratch is the sweep of the expired scratch repositories of the node.
+	Scratch ScratchOptions
 }
 
 // MirrorOptions are the queue and the server of the mirror queue of a node.
@@ -138,6 +140,17 @@ type DumpOptions struct {
 	Keep int
 }
 
+// ScratchOptions are the server the scratch sweep of a node reads and
+// archives from (doc/graft/PLAN17.md).
+type ScratchOptions struct {
+	// Address is the graft server of the node.
+	Address string
+	// Token is the shared token of the operator.
+	Token string
+	// Storage is the storage the scratch repositories live in.
+	Storage string
+}
+
 // ImportOptions are the files of the import job of a node.
 type ImportOptions struct {
 	// Script is the import script of the node. It reads the references the
@@ -181,6 +194,7 @@ func RegisterWorkflows(w worker.Worker) {
 	w.RegisterWorkflowWithOptions(DatabaseDumpWorkflow, workflow.RegisterOptions{Name: WorkflowDatabaseDump})
 	w.RegisterWorkflowWithOptions(LocalBackupWorkflow, workflow.RegisterOptions{Name: WorkflowLocalBackup})
 	w.RegisterWorkflowWithOptions(RemoteImportWorkflow, workflow.RegisterOptions{Name: WorkflowRemoteImport})
+	w.RegisterWorkflowWithOptions(ScratchSweepWorkflow, workflow.RegisterOptions{Name: WorkflowScratchSweep})
 }
 
 // RegisterActivities registers every activity of the package on a worker.
@@ -193,6 +207,7 @@ func RegisterActivities(w worker.Worker, a Activities) {
 	w.RegisterActivity(a.DumpDatabase)
 	w.RegisterActivity(a.RunScript)
 	w.RegisterActivity(a.ImportRemote)
+	w.RegisterActivity(a.ScratchSweep)
 }
 
 // EnsureNamespace registers the namespace of the jobs when the server does not

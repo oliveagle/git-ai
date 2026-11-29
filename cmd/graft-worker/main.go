@@ -284,6 +284,11 @@ func (o *options) jobs() jobs.Options {
 			Every:      o.importEvery,
 			Timeout:    o.importTimeout,
 		},
+		Scratch: jobs.ScratchOptions{
+			Address: o.graftAddress,
+			Token:   o.token(),
+			Storage: o.graftStorage,
+		},
 		DumpCI: jobs.DumpOptions{
 			Script:    o.dumpCIScript,
 			Args:      splitArgs(o.dumpCIArgs),

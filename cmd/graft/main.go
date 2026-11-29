@@ -128,6 +128,7 @@ func commandTable() map[string]command {
 		"gate":    gateCommand(),
 		"green":   greenCommand(),
 		"mirror":  mirrorCommand(),
+		"scratch": scratchCommand(),
 		"upgrade": upgradeCommand(),
 		"version": {run: cmdVersion},
 	}

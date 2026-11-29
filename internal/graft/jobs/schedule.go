@@ -37,6 +37,8 @@ const (
 	// ScheduleLocalBackupIncremental backs the checkouts up since the last
 	// one.
 	ScheduleLocalBackupIncremental = "graft-local-backup-incremental"
+	// ScheduleScratchSweep archives the expired scratch repositories.
+	ScheduleScratchSweep = "graft-scratch-sweep"
 )
 
 // NodeTimeZone is the time zone the cron of a node runs in. The schedules
@@ -151,6 +153,16 @@ func Schedules(o Options) []Schedule {
 				Timeout: 30 * time.Minute,
 				Env:     o.DumpCI.env(),
 			}},
+		})
+	}
+	if o.Scratch.Address != "" {
+		schedules = append(schedules, Schedule{
+			ID:        ScheduleScratchSweep,
+			Title:     "archive the expired scratch repositories",
+			Workflow:  WorkflowScratchSweep,
+			TaskQueue: o.TaskQueue,
+			Every:     30 * time.Minute,
+			Args:      []any{ScratchSweepInput{}},
 		})
 	}
 	if o.Import.Script != "" {
