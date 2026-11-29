@@ -535,6 +535,17 @@ exits nonzero otherwise:
   **`seeded_objects 54`, `object_misses 0`, `seed_corrupt 0`** — every seeded
   object served from the seed, zero upstream fetches, zero damaged records.
 
+The same shape at the larger scale (2026-11-30, seed 7, 20 agents x 10 changes —
+200 changes): the consistency phase landed 156/200 locally (44 failed, 14.20
+attempts per landed change, 69.15 s) against the remote arm's 200/200 (5.35 s), the
+contention phase landed 127/200 vs 155/200 (13.50 vs 1.00 attempts per landed
+change, 60.64 s vs 6.37 s), and the reads phase served 156 objects at a median
+of 2 ms against 6 ms direct Gitaly (3x) — the same steady-state accounting
+(object_hits 780, tree_hits 5, hit_rate 0.833). The seed act is unchanged in
+kind at this scale: the snapshot wrote **179 objects** (10,256 bytes, 0 missing),
+and the fresh seeded tier served 156 objects at a median of 3 ms with
+**seeded_objects 179, object_misses 0, seed_corrupt 0**.
+
 The seed act closes the loop the reads phase left open: the tier's real win is
 not the one-warm-pass speedup (1-5x at this scale, the latency floor of the
 round trip) but preloading an artifact's objects so a cold tier serves every
