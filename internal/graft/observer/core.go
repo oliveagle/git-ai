@@ -234,7 +234,11 @@ func (c *collector) query(ctx context.Context, query string, args ...any) (*sql.
 
 // loadCore reads the repositories, their references and the nodes.
 func (c *collector) loadCore(ctx context.Context) error {
-	repos, err := c.query(ctx, "select repo_id, storage, relative_path, object_format, head_seq, log_seq, created_at from graft_repositories order by repo_id")
+	// The fleet view is the formal repositories of the storage core: a
+	// scratch is a temporary workspace, not a repository (PLAN17), and it
+	// must never appear here as one. The kind column exists on every row
+	// (default formal), so the filter is cheap.
+	repos, err := c.query(ctx, "select repo_id, storage, relative_path, object_format, head_seq, log_seq, created_at from graft_repositories where kind = 'formal' order by repo_id")
 	if err != nil {
 		return err
 	}
@@ -256,7 +260,7 @@ func (c *collector) loadCore(ctx context.Context) error {
 		return err
 	}
 
-	refs, err := c.query(ctx, "select repo_id, name, target, seq from graft_refs order by repo_id, seq")
+	refs, err := c.query(ctx, "select rf.repo_id, rf.name, rf.target, rf.seq from graft_refs rf join graft_repositories r on r.repo_id = rf.repo_id where r.kind = 'formal' order by rf.repo_id, rf.seq")
 	if err != nil {
 		return err
 	}
@@ -276,7 +280,7 @@ func (c *collector) loadCore(ctx context.Context) error {
 		return err
 	}
 
-	nodes, err := c.query(ctx, "select repo_id, node_id, applied_seq, updated_at from graft_nodes order by repo_id, node_id")
+	nodes, err := c.query(ctx, "select n.repo_id, n.node_id, n.applied_seq, n.updated_at from graft_nodes n join graft_repositories r on r.repo_id = n.repo_id where r.kind = 'formal' order by n.repo_id, n.node_id")
 	if err != nil {
 		return err
 	}
@@ -316,6 +320,7 @@ func (c *collector) loadHistory(ctx context.Context) error {
   join graft_repositories r on r.repo_id = c.repo_id
   left join graft_changeset_refs cr on cr.repo_id = c.repo_id and cr.seq = c.seq
   left join graft_changelog g on g.repo_id = c.repo_id and g.log_seq = c.seq
+  where r.kind = 'formal'
  order by c.created_at asc, cr.ordinal asc`, historyChangesets)
 	if err != nil {
 		return err
@@ -426,7 +431,7 @@ func tailGroups(groups []changesetGroup, max int) []changesetGroup {
 
 // loadSizes reads the pack bytes of every repository.
 func (c *collector) loadSizes(ctx context.Context) error {
-	rows, err := c.query(ctx, "select repo_id, coalesce(sum(pack_bytes), 0) as bytes from graft_changesets group by repo_id")
+	rows, err := c.query(ctx, "select c.repo_id, coalesce(sum(c.pack_bytes), 0) as bytes from graft_changesets c join graft_repositories r on r.repo_id = c.repo_id where r.kind = 'formal' group by c.repo_id")
 	if err != nil {
 		return err
 	}
@@ -451,7 +456,7 @@ func (c *collector) loadSizes(ctx context.Context) error {
 
 // loadReviewsAndCheckpoints reads the reviews and the checkpoints.
 func (c *collector) loadReviewsAndCheckpoints(ctx context.Context, initial bool) error {
-	rows, err := c.query(ctx, "select repo_id, review_id, version, target_branch, closed, updated_at from graft_reviews order by updated_at desc limit 200")
+	rows, err := c.query(ctx, "select rv.repo_id, rv.review_id, rv.version, rv.target_branch, rv.closed, rv.updated_at from graft_reviews rv join graft_repositories r on r.repo_id = rv.repo_id where r.kind = 'formal' order by rv.updated_at desc limit 200")
 	if err != nil {
 		return err
 	}
@@ -477,7 +482,7 @@ func (c *collector) loadReviewsAndCheckpoints(ctx context.Context, initial bool)
 		return err
 	}
 
-	checkpoints, err := c.query(ctx, "select repo_id, seq, pack_key, pack_bytes, created_at from graft_checkpoints order by created_at desc limit 200")
+	checkpoints, err := c.query(ctx, "select cp.repo_id, cp.seq, cp.pack_key, cp.pack_bytes, cp.created_at from graft_checkpoints cp join graft_repositories r on r.repo_id = cp.repo_id where r.kind = 'formal' order by cp.created_at desc limit 200")
 	if err != nil {
 		return err
 	}
@@ -811,7 +816,7 @@ func (c *collector) poll(ctx context.Context) error {
   join graft_repositories r on r.repo_id = c.repo_id
   left join graft_changeset_refs cr on cr.repo_id = c.repo_id and cr.seq = c.seq
   left join graft_changelog g on g.repo_id = c.repo_id and g.log_seq = c.seq
- where c.created_at >= $1
+ where r.kind = 'formal' and c.created_at >= $1
  order by c.created_at asc, cr.ordinal asc
  limit 600`, since)
 	if err != nil {
@@ -886,7 +891,7 @@ func (c *collector) poll(ctx context.Context) error {
 		events = append(events, c.checkpointEvent(checkpoint, repo))
 	}
 
-	nodes, err := c.query(ctx, "select repo_id, node_id, applied_seq, updated_at from graft_nodes order by repo_id, node_id")
+	nodes, err := c.query(ctx, "select n.repo_id, n.node_id, n.applied_seq, n.updated_at from graft_nodes n join graft_repositories r on r.repo_id = n.repo_id where r.kind = 'formal' order by n.repo_id, n.node_id")
 	if err != nil {
 		return err
 	}

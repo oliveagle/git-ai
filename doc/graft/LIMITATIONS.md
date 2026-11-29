@@ -218,6 +218,9 @@ Git hooks use private.
   A scratch is exempt from the mirror policy; a promoted one takes the policy
   from its first push on. There is no rename on promotion: the relative path
   (the UUID) stays, and renaming under a proper name is a future step.
+  A scratch is also never a repository of the observer: the fleet views of
+  the observer (the snapshot, the nodes, the counters and the events) count
+  formal repositories only, so a scratch is never shown as one.
 - `graft clone` needs the branch to exist. An empty repository cannot be cloned:
   `graft repo create --initial-commit` gives it a first commit.
 - Durability of written objects assumes a local journaling filesystem, ext4 (in

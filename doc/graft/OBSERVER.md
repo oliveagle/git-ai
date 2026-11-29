@@ -11,8 +11,11 @@ database, a worker host or a model endpoint.
 
 ## What it reads
 
-- the storage core: repositories, refs, changesets, the changelog, reviews,
-  checkpoints, the removed repositories, the nodes and the mirror targets;
+- the storage core: the formal repositories, their refs, their changesets,
+  the changelog, the reviews, the checkpoints, the removed repositories, the
+  nodes and the mirror targets. A scratch is never in this list: a scratch is
+  a temporary workspace, not a repository (PLAN17), and the fleet views of
+  the observer are about formal repositories only.
 - the operational state of the mirrors and the backups, which the worker host
   produces as files and reports;
 - the CI database, which Woodpecker owns;
