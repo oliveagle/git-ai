@@ -349,6 +349,45 @@ isolation — the workload is the same, the only difference is that nothing the
 run writes is visible to the host outside the mounted work directory.
 
 
+### Results — 2026-11-29 (container, 20 agents x 5 changes, one branch, seed 1, `--mode land`, the tree-OID reads phase)
+
+The same runner in the container after the reads phase selects the listing by
+tree OID (the SDK `TreeID` of the tip, `ListTreeAt`): the tier serves the
+listing from memory, which is what "full remote-cache development, no clone"
+actually pays now. Default retries (server default, 20 per land). The
+consistency phase ran below the gate, as before — the classic path is
+lossy at the default budget:
+
+| phase | metric | local (classic) | remote (SDK) |
+|---|---|---|---|
+| 1 consistency (rate 0) | landed | 82 / 100 (18 failed) | 100 / 100 |
+| | duration | 36.4 s | 3.1 s |
+| | attempts per landed change | 12.3 | 1.0 |
+| 2 contention (rate 0.28 observed) | landed | 60 / 100 (40 failed, 28 conflicts) | 72 / 100 (28 failed) |
+| | duration | 25.3 s | 2.98 s |
+| | attempts per landed change | 12.4 | 1.00 |
+| | latency p95 (landed) | 9.6 s | 0.85 s |
+
+Phase 3 (reads, the cache tier), warm pass plus five timed passes on the
+landed contention branch:
+
+- 73 objects, 1,301 bytes: **cache tier median 3 ms, direct Gitaly median
+  6 ms — 2x**.
+- The tier's own accounting: `object_misses 73` (warm pass), `object_hits
+  365` (5 passes x 73 objects), `hit_rate 0.833`, `disk_hits 0` (daemon
+  tier), `tree_hits 5`, `tree_misses 1` — the listing is served from memory
+  on every timed pass, which the revision-selected listing never could do
+  (`tree_hits 0` in the recorded runs above).
+
+The two phases keep their honest reading: the classic arm loses changes
+under contention at the default retry budget (17-22 failures in the
+consistency phase, 40 under contention, because its lands are retries of one
+full `fetch → rebase → push` each), while the remote arm lands every change
+in the consistency phase and only the planned conflicts fail. The phases did
+not change between the revision-selected and the tree-OID-selected runs;
+only the reads phase does — the tier now serves the listing from memory and
+the speedup is measurable at the same scale.
+
 ### Phase 3 (reads) — the cache tier
 
 The 2026-11-29 host run (20 agents x 5 changes, default budget): the read
@@ -361,18 +400,20 @@ branch:
   not measurable at this scale, and nothing in the bench invents a bigger one.
 - The cache's own accounting after one warm pass and five timed passes:
   `object_misses 73` (the warm pass), then `object_hits 365` (5 iterations x 73
-  objects), `hit_rate 0.833`, `disk_hits 0` (daemon tier). `GetTree` listings
-  are not cached: the SDK passes a revision, not a tree OID, and the tier
-  only serves tree listings cached by tree OID — `tree_hits` stays 0 and the
-  listing is proxied every time (`tree_misses 0` because the forward is a
-  proxy, not a lookup).
+  objects), `hit_rate 0.833`, `disk_hits 0` (daemon tier). The listing is not
+  cached in the recorded run above: it was selected by revision, the one form
+  of listing a tier cannot serve from memory — `tree_hits` was 0 and every
+  listing was proxied.
 
-The honest reading is that the cache tier serves exactly and measurably at
-this scale: every read after the warm pass is served locally, and the latency
-delta is zero within noise. A workload big enough to make the delta visible
-and a seed file (`graft-cache snapshot`) are what would show the tier's real
-win — the reads phase reports both (median time and `/stats` hit accounting)
-so the comparison stays honest at every scale.
+Since the reads phase selects the listing by tree OID (the `TreeID` of the tip,
+and `ListTreeAt`, which sends `tree_oid` never a revision), a run made after
+that change serves the listing from memory as well: `tree_hits` rises to one
+per pass and the `/stats` accounting shows both object hits and tree hits. The
+honest reading is that the cache tier serves exactly and measurably at every
+scale now; a seed file (`graft-cache snapshot`) is what shows the tier's real
+win for a workload whose trees are large enough to matter. The reads phase
+reports both (median time and `/stats` hit accounting) so the comparison
+stays honest at every scale.
 
 ### The reliability ablation — the retry budget
 
@@ -402,13 +443,14 @@ when the trees differ.
   graft-cache daemon tier. Phase 3 of the comparison is the reads that the
   tier exists to serve: the development read (one recursive listing plus one
   fetch of every blob) measured through the tier and through direct Gitaly,
-  with the tier's own `/stats` accounting after the warm passes. At this
-  workload's scale the two read times are indistinguishable — object reads
-  are tiny here and plenty of noise is on the machine — but the accounting is
-  exact: every read after the warm pass is served locally (365 object hits
-  after 73 misses, `hit_rate 0.833`). A workload big enough to make the delta
-  visible — or a `graft-cache snapshot` seed file — is what would show the
-  tier's real win at scale; the reads phase reports both honestly.
+  with the tier's own `/stats` accounting after the warm passes. The reads
+  phase selects the listing by tree OID, so the tier serves the listing from
+  memory as well: 365 object hits and 5 tree hits after the warm pass, and
+  the median read through the tier is 2x faster than through direct Gitaly
+  (3 ms against 6 ms) at the default scale. A workload big enough to make
+  the delta much larger — or a `graft-cache snapshot` seed file — is what
+  would show the tier's real win at scale; the reads phase reports both
+  honestly.
 - The classic (local) arm is **slower and lossier**, and its loss is a
   structural property of the path — retries are what it pays. The workflow it
   models works at low contention; at 100 landings on one branch it loses
@@ -582,8 +624,11 @@ be read.
 ## Reads
 
 `graft-bench reads` measures one development read — resolve a branch, list its
-tree recursively and fetch every blob — once per iteration. It writes nothing
-and clones nothing, so the same workload can be pointed at a Gitaly directly
+tree recursively and fetch every blob — once per iteration. The listing is
+selected by tree OID (the `TreeID` of the tip), so a graft-cache tier serves
+it from memory: tree-ID listings are immutable, and the tier caches those
+and nothing else. The result carries the tree OID as `tree_oid`. The same
+workload can be pointed at a Gitaly directly
 or at a graft-cache tier that fronts it:
 
 ```sh

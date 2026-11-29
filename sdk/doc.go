@@ -7,7 +7,8 @@
 // client. Every operation maps onto one RPC:
 //
 //   - ReadFile, ListTree, ResolveRevision read the tree (CommitService and
-//     ObjectService).
+//     ObjectService). ListTreeAt lists the root tree of a tree object ID —
+//     the one listing a cache tier serves from memory.
 //   - GetObjects fetches raw objects by ID, resuming interrupted transfers.
 //   - CommitFiles builds a commit on the server from a list of actions.
 //   - Land lands a commit on a branch, rebasing or merging onto the current

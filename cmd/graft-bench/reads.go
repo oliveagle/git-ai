@@ -28,6 +28,9 @@ type ReadsResult struct {
 	Branch string `json:"branch"`
 	// Tip is the object ID of the branch at the start of the run.
 	Tip           string `json:"tip"`
+	// TreeOID is the object ID of the tree of tip, the listing the tier
+	// serves from memory.
+	TreeOID       string `json:"tree_oid"`
 	Iterations    int    `json:"iterations"`
 	Passes        []readsPass
 	MinDuration   time.Duration `json:"min_duration"`
@@ -118,12 +121,20 @@ func runReadsWorkload(ctx context.Context, repo *sdk.Repo, branch string, iterat
 	if err != nil {
 		return nil, fmt.Errorf("resolve %s: %w", branch, err)
 	}
+	// The listing is selected by tree ID, so that a cache tier serves it
+	// from memory: tree-ID listings are immutable and the tier caches those
+	// and nothing else. The commit OID of a branch is immutable within the
+	// run, so the tree is stable for every pass.
+	treeOID, err := repo.TreeID(ctx, tip)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the tree of %s: %w", tip, err)
+	}
 
 	passes := make([]readsPass, 0, iterations)
 	var objects int
 	var bytes int64
 	for i := 0; i < iterations; i++ {
-		pass, err := readOnce(ctx, repo, tip)
+		pass, err := readOnce(ctx, repo, treeOID)
 		if err != nil {
 			return nil, fmt.Errorf("pass %d: %w", i+1, err)
 		}
@@ -140,6 +151,7 @@ func runReadsWorkload(ctx context.Context, repo *sdk.Repo, branch string, iterat
 
 	return &ReadsResult{
 		Tip:            tip,
+		TreeOID:       treeOID,
 		Iterations:     iterations,
 		Passes:         passes,
 		MinDuration:    durations[0],
@@ -150,12 +162,12 @@ func runReadsWorkload(ctx context.Context, repo *sdk.Repo, branch string, iterat
 	}, nil
 }
 
-// readOnce reads the tree of tip once: one recursive listing and one batched
-// fetch of every blob of it.
-func readOnce(ctx context.Context, repo *sdk.Repo, tip string) (readsPass, error) {
+// readOnce reads the tree of treeOID once: one recursive listing and one
+// batched fetch of every blob of it.
+func readOnce(ctx context.Context, repo *sdk.Repo, treeOID string) (readsPass, error) {
 	start := time.Now()
 
-	entries, err := repo.ListTree(ctx, tip, "", true)
+	entries, err := repo.ListTreeAt(ctx, treeOID, true)
 	if err != nil {
 		return readsPass{}, err
 	}
@@ -194,6 +206,7 @@ func writeReadsJSON(w io.Writer, res *ReadsResult) error {
 	type output struct {
 		Branch       string        `json:"branch"`
 		Tip          string        `json:"tip"`
+		TreeOID      string        `json:"tree_oid"`
 		Iterations   int           `json:"iterations"`
 		Passes       []passJSON    `json:"passes"`
 		MinDuration  time.Duration `json:"min_duration"`
@@ -205,6 +218,7 @@ func writeReadsJSON(w io.Writer, res *ReadsResult) error {
 	out := output{
 		Branch:      res.Branch,
 		Tip:         res.Tip,
+		TreeOID:     res.TreeOID,
 		Iterations:  res.Iterations,
 		MinDuration: res.MinDuration,
 		MaxDuration: res.MaxDuration,
@@ -226,6 +240,7 @@ func writeReadsTable(w io.Writer, res *ReadsResult) error {
 	fmt.Fprintf(tw, "mode\tread workload\n")
 	fmt.Fprintf(tw, "branch\t%s\n", res.Branch)
 	fmt.Fprintf(tw, "tip\t%s\n", res.Tip)
+	fmt.Fprintf(tw, "tree\t%s\n", res.TreeOID)
 	fmt.Fprintf(tw, "iterations\t%d\n", res.Iterations)
 	fmt.Fprintf(tw, "objects\t%d\n", res.Objects)
 	fmt.Fprintf(tw, "bytes\t%d\n", res.Bytes)
