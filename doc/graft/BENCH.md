@@ -388,6 +388,17 @@ not change between the revision-selected and the tree-OID-selected runs;
 only the reads phase does — the tier now serves the listing from memory and
 the speedup is measurable at the same scale.
 
+A fresh run of the same runner at the same scale, one seed apart
+(20 agents x 5 changes, seed 7), after the scratch-report commit and the
+tree-OID reads phase, reproduces the record: the consistency phase landed
+83/100 locally and 100/100 remotely (the classic path's loss again), phase 2
+landed 64/100 locally and 76/100 remotely (36 failed, 24 conflicts locally),
+and the reads phase again showed the tier serving at 3x the direct median
+(77 objects, 1,372 bytes, cache median 2 ms against 7 ms direct), with the
+tier's own accounting at `tree_hits 5`, `object_hits 385`, `hit_rate 0.833`.
+The phases of the record are stable at every scale and every seed; what varies
+is the exact balance of the classic arm's loss, not the conclusion.
+
 ### Phase 3 (reads) — the cache tier
 
 The 2026-11-29 host run (20 agents x 5 changes, default budget): the read
@@ -485,6 +496,12 @@ when any of them fails:
   (no disk directory), and re-read. The tier serves every object from the
   seed: `object_misses` is 0, every seeded object is served at the first
   read, and no upstream object fetch happens.
+
+The disk store holds objects only — a tree listing is never written to it, so
+the restart forgets the listing (a cheap re-fetch) but never an object.
+Seed files preload objects only too; the tier re-fetches the listing on
+first read after a restart. The proof is an object proof on purpose: the
+object store is what a restart must not lose.
 
 ```sh
 # Requires: the binaries from _build/bin (make build), git, jq and curl.

@@ -229,7 +229,9 @@ regional "cache" tier; chain tiers by pointing one at another):
   with the same chunking/resume semantics. Concurrent misses for the same key
   are coalesced.
 - Serves `ObjectService.GetTree` from cache only when `tree_oid` is set
-  (immutable); otherwise forwards.
+  (immutable); otherwise forwards. Tree listings are kept in the in-memory LRU
+  only: the on-disk store holds objects only, so a restart forgets a listing
+  (cheap to re-fetch) but never an object.
 - Every other RPC (all services) is proxied transparently to the single
   upstream using the existing `proxy` package (as Praefect does with
   `UnknownServiceHandler`), forwarding metadata (including authorization).
