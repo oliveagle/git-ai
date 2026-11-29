@@ -230,6 +230,13 @@ graft scratch promote uuid.git          # formal: takes the mirror policy
 observer at the key it returns, and an expired scratch is archived by
 `graft scratch sweep` (the `graft-scratch-sweep` job).
 
+The whole loop — two agents collaborating on one scratch, an HTML report as its
+content, the export, the publish, the observer serving the archive over HTTP and the
+promote — runs end to end in one self-contained script,
+`examples/graft/scratch-report.sh`. It starts a standalone Gitaly with the storage
+core, two named agents and the observer, walks the lifecycle and fails nonzero when
+any step is wrong; nothing outside the work directory is written.
+
 ## Next steps
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) explains how the pieces interact.

@@ -155,6 +155,11 @@ and `promote` need the shared token.
   to the committed files, `ListScratches` sees it, `PromoteScratch` flips it.
 - the CLI: `graft scratch` command tests following the `repo_create_flags`
   pattern (usage errors, JSON shape).
+- the demo script: `examples/graft/scratch-report.sh` runs the whole lifecycle
+  end to end against a real server — two agents (an SSH key each), an HTML report
+  as the content, the export, the publish, the observer serving the artifact over
+  HTTP (byte identical to the export) and the promote — and fails nonzero when
+  any step is wrong. It is the evidence for the flow, not a unit test.
 
 ## 7. Files
 
@@ -170,4 +175,5 @@ and `promote` need the shared token.
 - `cmd/graft/scratch.go` — the CLI.
 - `sdk/scratch.go` — the SDK methods.
 - `internal/graft/jobs/scratch.go` — the sweep job.
+- `examples/graft/scratch-report.sh` — the end-to-end demo script.
 - `doc/graft/{ARCHITECTURE,AGENT-SECURITY,QUICKSTART,LIMITATIONS,STORAGE}.md`.
