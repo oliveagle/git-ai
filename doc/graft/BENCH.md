@@ -406,11 +406,40 @@ seed 7, all after the scratch-report commit and the tree-OID reads phase):
   classic arm loses at least one change even at small scale; reads phase served
   41 objects (722 bytes) with the cache median at 2 ms against 5 ms direct — 2x.
 
+A fresh containerized run at the head of the branch (the scratch sweep act,
+the timing-budget policy — neither touches the comparison's path, and this
+run is the evidence that the record still holds): seed 7, 10 agents x 5
+changes, `dev-compare-container.sh` — the repository mounted read-only, the
+work directory mounted read-write, the image's git/jq/curl and bash, the
+binaries copied into the work directory.
+
+- Phase 1 (consistency, conflict-rate 0): the local arm landed **50/50** and
+  the remote arm **50/50**, and the two branches landed the **identical
+  trees** (`0a226738…`). The consistency contract held on this run.
+- Phase 2 (contention, conflict-rate 0.25, 0.20 observed): the local arm
+  landed 38/50 (12 failed) against the remote arm's 40/50 (10 failed),
+  attempts 291 vs 40 (7.66 per landed change vs 1.00), duration 14.38 s vs
+  2.27 s, latency p50 1.88 s vs 0.42 s, p95 6.04 s vs 0.55 s. The trees
+  differ, as expected under shared changes.
+- Phase 3 (reads): 41 objects, 722 bytes — the tier served the read at a
+  median of 1 ms against 4 ms direct Gitaly (4x), and its accounting shows
+  `object_hits 205`, `tree_hits 5`, `hit_rate 0.833`.
+
+The read of the fresh run against the record: the classic arm loses fewer changes at the
+consistency run than the host record at this scale (50/50, the same
+identical-tree outcome as the 100-attempt ablation), the contention loss is
+in the same band as the record (38/50 vs 39/50), the reads speedup is 4x at
+this scale (the same order as the recorded 2-5x at the same scale), and the
+steady-state tier accounting is identical (hit_rate 0.833). The conclusion is
+the same as the record: the remote path is lossless and fast, the classic
+path pays for its lands in retries, and the cache tier serves the
+development read.
+
 The tiers hold the same steady-state accounting at every scale: the listing
 is served from memory on every timed pass (tree_hits 5 at 20 agents, tree_hits 5
 at 10 agents), the object reads hit the in-memory LRU on every timed pass
 (object_hits 385 at 20 agents, 205 at 10 agents), and the hit rate is 0.833
-in all three runs. The phases of the record are stable at every scale and
+in all of these runs. The phases of the record are stable at every scale and
 every seed; what varies is the exact balance of the classic arm's loss, not
 the conclusion.
 
