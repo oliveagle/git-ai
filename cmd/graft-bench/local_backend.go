@@ -24,6 +24,12 @@ type LocalGitBackendOptions struct {
 	Storage string
 	// GitalySSH is the path of the gitaly-ssh binary.
 	GitalySSH string
+	// GitBin is the path of the git binary used for the clone, fetch, push
+	// and the local commands of the agent's clone. It must read the
+	// reftable-backed repositories of the server — the bundled Git of the
+	// repository root in tests. The empty string takes git from PATH, the
+	// classic invocation.
+	GitBin string
 	// SharedToken is the shared operator token: the credential of the SSH
 	// transport. An agent key cannot fetch over gitaly-ssh — the server
 	// refuses a signed upload-pack — so the classic workflow runs with the
@@ -65,6 +71,15 @@ func NewLocalGitBackend(repo *sdk.Repo, opts LocalGitBackendOptions) *LocalGitBa
 	return &LocalGitBackend{repo: repo, repoPath: repo.RelativePath(), opts: opts}
 }
 
+// gitBin returns the git binary of the backend: the one of the options,
+// or "git" from PATH when none is set.
+func (b *LocalGitBackend) gitBin() string {
+	if b.opts.GitBin != "" {
+		return b.opts.GitBin
+	}
+	return "git"
+}
+
 // Prepare returns the tip of the branch. It ensures the branch exists, using
 // the same setup as the SDK backend.
 func (b *LocalGitBackend) Prepare(ctx context.Context, cfg Config) (string, error) {
@@ -97,7 +112,7 @@ func (b *LocalGitBackend) ensureClone(ctx context.Context, c Change) (*localAgen
 		return nil, err
 	}
 
-	cmd := exec.CommandContext(ctx, "git", "clone", "--quiet", "--branch", c.Target, b.repoURL(), dir)
+	cmd := exec.CommandContext(ctx, b.gitBin(), "clone", "--quiet", "--branch", c.Target, b.repoURL(), dir)
 	cmd.Env = b.transportEnv("upload-pack", payload)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("clone: %w: %s", err, strings.TrimSpace(string(out)))
@@ -261,7 +276,7 @@ func (b *LocalGitBackend) Land(ctx context.Context, cfg Config, c Change, commit
 		if err != nil {
 			return LandOutcome{}, err
 		}
-		cmd := exec.CommandContext(ctx, "git", "fetch", "--quiet", "origin", c.Target)
+		cmd := exec.CommandContext(ctx, b.gitBin(), "fetch", "--quiet", "origin", c.Target)
 		cmd.Dir = clone.dir
 		cmd.Env = b.transportEnv("upload-pack", payload)
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -283,7 +298,7 @@ func (b *LocalGitBackend) Land(ctx context.Context, cfg Config, c Change, commit
 		if err != nil {
 			return LandOutcome{Attempts: int32(attempt)}, err
 		}
-		pushCmd := exec.CommandContext(ctx, "git", "push", "origin", "HEAD:refs/heads/"+c.Target)
+		pushCmd := exec.CommandContext(ctx, b.gitBin(), "push", "origin", "HEAD:refs/heads/"+c.Target)
 		pushCmd.Dir = clone.dir
 		pushCmd.Env = b.transportEnv("receive-pack", payload)
 		pushOut, pushErr := pushCmd.CombinedOutput()
@@ -314,7 +329,7 @@ func (b *LocalGitBackend) run(ctx context.Context, dir string, args []string) er
 
 // runCapture is run that returns the trimmed output of the command.
 func (b *LocalGitBackend) runCapture(ctx context.Context, dir string, args []string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, b.gitBin(), args...)
 	cmd.Dir = dir
 	cmd.Env = agentNeutralEnv()
 	out, err := cmd.CombinedOutput()

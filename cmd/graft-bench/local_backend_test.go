@@ -19,14 +19,16 @@ import (
 
 // startBenchSSHServer starts a standalone server with no agents and the SSH
 // transport of gitaly-ssh, and returns its address, the context to use with
-// it, the storage and relative path of an empty repository, and the path of
-// the gitaly-ssh binary.
+// it, the storage and relative path of an empty repository, the path of
+// the gitaly-ssh binary, and the path of the git binary that the server
+// runs — the bundled Git of the repository root — which the local backend
+// uses for the classic transport.
 //
 // The local backend runs with the shared operator token, not with agent keys:
 // an agent key cannot fetch over gitaly-ssh (the server refuses a signed
 // upload-pack), so the classic clones of the benchmark runs run with the
 // credential of the operator, the same one the SDK backend uses.
-func startBenchSSHServer(t *testing.T) (addr string, ctx context.Context, storage, relPath, gitalySSH string) {
+func startBenchSSHServer(t *testing.T) (addr string, ctx context.Context, storage, relPath, gitalySSH, git string) {
 	t.Helper()
 
 	ctx = featureflag.OutgoingCtxWithFeatureFlag(testhelper.Context(t), featureflag.GPGSigning, false)
@@ -47,12 +49,12 @@ func startBenchSSHServer(t *testing.T) (addr string, ctx context.Context, storag
 	ctx = testhelper.MergeOutgoingMetadata(ctx, testcfg.GitalyServersMetadataFromCfg(t, cfg))
 	repoProto, _ := gittest.CreateRepository(t, ctx, cfg)
 
-	return addr, ctx, cfg.Storages[0].Name, repoProto.GetRelativePath(), cfg.BinaryPath("gitaly-ssh")
+	return addr, ctx, cfg.Storages[0].Name, repoProto.GetRelativePath(), cfg.BinaryPath("gitaly-ssh"), filepath.Join(cfg.RuntimeDir, "gitaly-git-master")
 }
 
 // localBenchBackend builds the local backend of the server started by
 // startBenchSSHServer, in a fresh work directory.
-func localBenchBackend(t *testing.T, ctx context.Context, addr, storage, relPath, gitalySSH string) *LocalGitBackend {
+func localBenchBackend(t *testing.T, ctx context.Context, addr, storage, relPath, gitalySSH, git string) *LocalGitBackend {
 	t.Helper()
 
 	client, err := sdk.Dial(ctx, addr, sdk.WithStorage(storage), sdk.WithToken(benchToken))
@@ -64,6 +66,7 @@ func localBenchBackend(t *testing.T, ctx context.Context, addr, storage, relPath
 		Storage:     storage,
 		GitalySSH:   gitalySSH,
 		SharedToken: benchToken,
+		GitBin:      git,
 		WorkDir:     filepath.Join(t.TempDir(), "clones"),
 	})
 }
@@ -74,12 +77,12 @@ func localBenchBackend(t *testing.T, ctx context.Context, addr, storage, relPath
 func TestLocalBackendAgainstServer(t *testing.T) {
 	t.Parallel()
 
-	addr, ctx, storage, relPath, gitalySSH := startBenchSSHServer(t)
+	addr, ctx, storage, relPath, gitalySSH, git := startBenchSSHServer(t)
 
 	t.Run("no shared changes land", func(t *testing.T) {
 		t.Parallel()
 
-		be := localBenchBackend(t, ctx, addr, storage, relPath, gitalySSH)
+		be := localBenchBackend(t, ctx, addr, storage, relPath, gitalySSH, git)
 		cfg := Config{Agents: 4, ChangesPerAgent: 3, Mode: ModeLand, Seed: 1, Branch: "bench-local-no-shared"}
 
 		res, err := Run(ctx, cfg, be)
@@ -93,7 +96,7 @@ func TestLocalBackendAgainstServer(t *testing.T) {
 	t.Run("shared changes conflict", func(t *testing.T) {
 		t.Parallel()
 
-		be := localBenchBackend(t, ctx, addr, storage, relPath, gitalySSH)
+		be := localBenchBackend(t, ctx, addr, storage, relPath, gitalySSH, git)
 		cfg := Config{Agents: 4, ChangesPerAgent: 3, Mode: ModeLand, Seed: 1, Branch: "bench-local-shared", ConflictRate: 1}
 
 		res, err := Run(ctx, cfg, be)
@@ -109,7 +112,7 @@ func TestLocalBackendAgainstServer(t *testing.T) {
 	t.Run("a used branch is refused", func(t *testing.T) {
 		t.Parallel()
 
-		be := localBenchBackend(t, ctx, addr, storage, relPath, gitalySSH)
+		be := localBenchBackend(t, ctx, addr, storage, relPath, gitalySSH, git)
 		cfg := Config{Agents: 2, ChangesPerAgent: 2, Mode: ModeLand, Seed: 1, Branch: "bench-local-used"}
 
 		res, err := Run(ctx, cfg, be)

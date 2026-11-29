@@ -60,6 +60,7 @@ type options struct {
 	createRepo bool
 	backend    string
 	gitalySSH  string
+	git        string
 	workDir    string
 	format     string
 	label      string
@@ -175,6 +176,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	fs.StringVar(&opts.repo, "repo", "", "relative path of the repository (required; with --repos, the base name of the repositories)")
 	backend := fs.String("backend", "sdk", "transport of the run: \"sdk\" (the RPCs of the benchmark) or \"local\" (full clone + plain git)")
 	gitalySSH := fs.String("gitaly-ssh", "", "path of the gitaly-ssh binary (required with --backend local)")
+	git := fs.String("git", "", "path of the git binary of the classic transport (only with --backend local; default: git from PATH)")
 	workDir := fs.String("work-dir", "", "root directory of the agent clones (default: a fresh temporary directory)")
 	addrs := fs.String("addrs", "", "comma-separated server addresses, one Gitaly per address (replaces --address; repositories are placed round robin)")
 	fs.IntVar(&opts.repos, "repos", 0, "number of repositories, placed round robin over the nodes and worked on round robin by the agents (default: one per address)")
@@ -212,6 +214,7 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 
 	opts.backend = *backend
 	opts.gitalySSH = *gitalySSH
+	opts.git = *git
 	opts.workDir = *workDir
 
 	opts.config.Mode = Mode(*mode)
@@ -396,6 +399,7 @@ func newBenchBackend(opts options, client *sdk.Client) (Backend, string, error) 
 		Address:     opts.address,
 		Storage:     opts.storage,
 		GitalySSH:   opts.gitalySSH,
+		GitBin:      opts.git,
 		SharedToken: opts.token,
 		WorkDir:     workDir,
 	}), freshWorkDir, nil
