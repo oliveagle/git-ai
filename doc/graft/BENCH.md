@@ -312,6 +312,7 @@ examples/graft/dev-compare.sh /tmp/compare --agents 10 --changes 5
 #   --agents N  --changes N  --conflict-rate F  --mode M  --seed N
 #   --max-attempts N (the compare-and-swap retry count of every land in both
 #                    arms — the server default is 20; pass 0 for it)
+#   --require-identical (exit nonzero if phase 1 trees differ: the contract)
 ```
 
 ### Results — 2026-11-29 (host, 20 agents x 5 changes, one branch, seed 1, `--mode land`)
@@ -390,8 +391,10 @@ lands of one branch into one reference update (see LAND-BATCHING.md).
 
 The contention phase also lands identical trees in one of the runs above (and
 different trees in one other): which shared change wins the race is timing,
-not contract. The comparison asserts the totals and the identical-trees
-contract only at conflict-rate 0, where no race exists.
+not contract. The comparison reports the totals always, and prints the
+identical-trees check at conflict-rate 0, where no race exists;
+`--require-identical` makes that check a hard gate — phase 1 exits nonzero
+when the trees differ.
 
 ### What the comparison proves
 

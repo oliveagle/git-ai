@@ -40,10 +40,13 @@
 #   that fronts the reads is what the comparison measures.
 #
 # Usage: examples/graft/dev-compare.sh [WORKDIR] [--agents N] [--changes N]
-#                                      [--conflict-rate F] [--mode M] [--seed N] [--max-attempts N]
+#                                      [--conflict-rate F] [--mode M] [--seed N]
+#                                      [--max-attempts N] [--require-identical]
 # WORKDIR defaults to a fresh temporary directory, kept after the run.
 # [--max-attempts N] overrides the compare-and-swap retry count of EVERY land
 # in both arms (the server default is 20; pass 0 for the server default).
+# [--require-identical] exits nonzero if phase 1 (consistency) trees differ:
+# the contract the comparison exists to measure.
 #
 # Requires: the binaries from _build/bin (make build, or the local binaries from
 # this checkout), git, jq, curl and bash. The work directory must not contain
@@ -54,6 +57,11 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 work="${1:-$(mktemp -d)}"
+if [ $# -gt 0 ]; then
+  case "$1" in
+    -h|--help) sed -n '2,52p' "${BASH_SOURCE[0]}"; exit 0 ;;
+  esac
+fi
 if [ $# -gt 0 ]; then shift; fi
 
 agents=20
@@ -62,6 +70,7 @@ conflict_rate=0.25
 mode=land
 seed=1
 max_attempts=20
+require_identical=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -70,9 +79,10 @@ while [ $# -gt 0 ]; do
     --conflict-rate) conflict_rate="$2"; shift 2 ;;
     --mode) mode="$2"; shift 2 ;;
     --seed) seed="$2"; shift 2 ;;
-    -h|--help) sed -n '2,28p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,52p' "${BASH_SOURCE[0]}"; exit 0 ;;
     --max-attempts) max_attempts="$2"; shift 2 ;;
-    *) echo "dev-compare: unknown argument: $1" >&2; echo "usage: $0 [WORKDIR] [--agents N] [--changes N] [--conflict-rate F] [--mode M] [--seed N] [--max-attempts N]" >&2; exit 2 ;;
+    --require-identical) require_identical=1; shift ;;
+    *) echo "dev-compare: unknown argument: $1" >&2; echo "usage: $0 [WORKDIR] [--agents N] [--changes N] [--conflict-rate F] [--mode M] [--seed N] [--max-attempts N] [--require-identical]" >&2; exit 2 ;;
   esac
 done
 
@@ -249,6 +259,10 @@ run_phase() {
     echo "Phase $name: the two arms landed the identical trees"
   elif [ "$rate" = "0" ]; then
     echo "Phase $name: the trees differ — the classic workflow lost commits (see the totals above); the remote workflow kept every change"
+    if [ "$require_identical" = "1" ]; then
+      echo "dev-compare: --require-identical: phase 1 trees differ; the consistency contract is not met" >&2
+      exit 1
+    fi
   else
     echo "Phase $name: the trees differ — which shared change wins the race varies run to run"
   fi

@@ -5,7 +5,7 @@
 # The whole comparison runs inside a container with:
 #   - the repository mount read-only  (nothing is written to the checkout),
 #   - the work directory mount read-write (everything the run writes),
-#   - the image's git, jq and bash (the host's git configuration never leaks),
+#   - the image's git, jq, curl and bash (the host's git configuration never leaks),
 #   - no graft installation of its own (the binaries are copied from
 #     _build/bin into the work directory).
 #
@@ -15,13 +15,13 @@
 #
 # Usage: examples/graft/dev-compare-container.sh [WORK-DIR] [--agents N] [--changes N]
 #                                                [--conflict-rate F] [--mode M] [--seed N]
-#                                                [--max-attempts N] [--image IMAGE]
+#                                                [--max-attempts N] [--require-identical] [--image IMAGE]
 # WORK-DIR defaults to a fresh temporary directory, kept after the run.
 # --image overrides the base image (default: localhost/laya-eval-ubuntu:24.04).
 #
 # Requires: the binaries built in _build/bin (make build), podman, and the
-# image (localhost/laya-eval-ubuntu:24.04 — ubuntu 24.04 with git, jq, and
-# python3). Nothing else from the host is used.
+# image (localhost/laya-eval-ubuntu:24.04 — ubuntu 24.04 with git, jq and
+# curl). Nothing else from the host is used.
 
 set -euo pipefail
 
