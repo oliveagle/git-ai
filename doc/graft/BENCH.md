@@ -388,9 +388,9 @@ not change between the revision-selected and the tree-OID-selected runs;
 only the reads phase does — the tier now serves the listing from memory and
 the speedup is measurable at the same scale.
 
-Two fresh runs of the same runner at the same scale, one commit apart
-(20 agents x 5 changes; the first at seed 7, the second at seed 13, both after
-the scratch-report commit and the tree-OID reads phase), reproduce the record:
+Three fresh runs of the same runner, the scale and the seed varied on purpose
+(20 agents x 5 changes at seed 7 and seed 13; one more at 10 agents x 5 changes,
+seed 7, all after the scratch-report commit and the tree-OID reads phase):
 
 - seed 7: the consistency phase landed 83/100 locally and 100/100 remotely
   (17 failed locally); the contention phase landed 64/100 locally and 76/100
@@ -400,12 +400,19 @@ the scratch-report commit and the tree-OID reads phase), reproduce the record:
   (15 failed locally); the contention phase landed 65/100 locally and 76/100
   remotely (35 failed, 24 conflicts locally); reads phase served 77 objects
   (1,373 bytes) with the cache median at 1 ms against 5 ms direct — 5x.
+- seed 7 at 10 agents x 5 changes: the consistency phase landed 49/50
+  locally and 50/50 remotely (1 failed locally); the contention phase landed
+  39/50 locally and 40/50 remotely (11 failed, 10 conflicts locally) — the
+  classic arm loses at least one change even at small scale; reads phase served
+  41 objects (722 bytes) with the cache median at 2 ms against 5 ms direct — 2x.
 
-Both runs' tiers hold the same steady-state accounting: `tree_hits 5`,
-`object_hits 385`, `object_misses 77`, `hit_rate 0.833` — the listing is
-served from memory on every timed pass and the object reads hit the in-memory
-LRU. The phases of the record are stable at every seed; what varies is the
-exact balance of the classic arm's loss, not the conclusion.
+The tiers hold the same steady-state accounting at every scale: the listing
+is served from memory on every timed pass (tree_hits 5 at 20 agents, tree_hits 5
+at 10 agents), the object reads hit the in-memory LRU on every timed pass
+(object_hits 385 at 20 agents, 205 at 10 agents), and the hit rate is 0.833
+in all three runs. The phases of the record are stable at every scale and
+every seed; what varies is the exact balance of the classic arm's loss, not
+the conclusion.
 
 ### Phase 3 (reads) — the cache tier
 
