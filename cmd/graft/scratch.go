@@ -24,14 +24,14 @@ const scratchSynopsis = `usage: graft scratch create [--ttl DURATION] [--default
 const scratchUsage = "scratch requires a subcommand: create, list, export, publish, promote, sweep (" + scratchSynopsis + ")"
 
 // scratchHelp explains graft scratch below its synopsis.
-const scratchHelp = `Scratches are temporary: their name is a UUID, they expire after a short
+const scratchHelp = `Scratches are temporary: their name is a bare UUID — never a .git name, never mistaken for a repository — they expire after a short
 life, and they are swept away (doc/graft/PLAN17.md). A scratch is not a
 repository: it is a temporary workspace with no mirror requirement and no
 formal repository attributes. An agent works in one like a temporary library;
 an operator exports it, publishes it to the artifact store, or promotes it
 to a formal repository.
 
-- create makes a scratch (a UUID name, the default branch set) and its initial
+- create makes a scratch (a bare UUID name, the default branch set) and its initial
   commit (README.md), like the initial commit of graft repo create
   --initial-commit. It needs the server address; with an agent key an agent
   may create one too.

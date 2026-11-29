@@ -25,9 +25,9 @@ type ScratchOptions struct {
 	Storage string
 }
 
-// Scratch is one scratch of the storage: a temporary workspace with a UUID
-// name, a short life and no mirror requirement — never a formal repository
-// (doc/graft/PLAN17.md).
+// Scratch is one scratch of the storage: a temporary workspace with a bare
+// UUID name — never a .git name — a short life and no mirror requirement —
+// never a formal repository (doc/graft/PLAN17.md).
 type Scratch struct {
 	// Git is the git handle to the scratch: a scratch's technical under-
 	// the-hood is a git repository the storage core tracks, and an agent
@@ -49,7 +49,7 @@ type Scratch struct {
 }
 
 // CreateScratch creates a scratch on the server: a temporary workspace
-// whose name is a UUID, born with an expiry. An agent may call it; a
+// whose name is a bare UUID, born with an expiry. An agent may call it; a
 // scratch is never a formal repository (doc/graft/PLAN17.md).
 func (c *Client) CreateScratch(ctx context.Context, opts ScratchOptions) (*Scratch, error) {
 	resp, err := gitalypb.NewScratchServiceClient(c.conn).CreateScratch(ctx, &gitalypb.CreateScratchRequest{

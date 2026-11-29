@@ -1,5 +1,5 @@
 // Package scratch implements the ScratchService: the temporary scratches
-// of the storage with a UUID name and a short life (doc/graft/PLAN17.md).
+// of the storage with a bare UUID name — never a .git name — and a short life (doc/graft/PLAN17.md).
 // A scratch is not a repository: it is a temporary workspace an agent works
 // in. The storage core models it as a repository row (kind='scratch') — an
 // agent lands changes on it, it archives like any repository — but the
@@ -46,7 +46,8 @@ func NewServer(deps *service.Dependencies) gitalypb.ScratchServiceServer {
 }
 
 // CreateScratch creates a scratch: a temporary workspace whose relative
-// path is a UUID, born kind='scratch' with an expiry, registered in the
+// path is a bare UUID — never a .git name, so the scratch is never mistaken
+// for a repository — born kind='scratch' with an expiry, registered in the
 // storage core with a first changeset holding its HEAD. The initial commit is made by the
 // client afterwards, like graft repo create --initial-commit.
 func (s *server) CreateScratch(ctx context.Context, req *gitalypb.CreateScratchRequest) (*gitalypb.CreateScratchResponse, error) {
@@ -78,7 +79,7 @@ func (s *server) CreateScratch(ctx context.Context, req *gitalypb.CreateScratchR
 		return nil, structerr.NewInvalidArgument("a scratch lives at most %s, not %s", maxScratchTTL, ttl)
 	}
 
-	relativePath := uuid.NewString() + ".git"
+	relativePath := uuid.NewString()
 	repo := &gitalypb.Repository{
 		StorageName:  storageName,
 		RelativePath: relativePath,

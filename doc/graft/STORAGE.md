@@ -288,7 +288,7 @@ diverges or the connectivity check fails.
 ### Scratches
 
 A **scratch** is a temporary workspace whose row carries `kind = 'scratch'`,
-`expires_at` and `owner` (PLAN17). A scratch is not a repository: a UUID name,
+`expires_at` and `owner` (PLAN17). A scratch is not a repository: a bare UUID name,
 a short life, no mirror requirement — none of the attributes of a formal
 repository. The storage core models it as a repository row (an agent lands
 changes on it and it archives like any repository), but the user-facing name
@@ -297,7 +297,7 @@ is scratch, never repository. The scratch lifecycle acts only on
 repository into a scratch — `kind` is written at creation and only
 `PromoteScratch` changes it.
 
-- `ScratchService/CreateScratch` creates the scratch (a UUID relative path,
+- `ScratchService/CreateScratch` creates the scratch (a bare UUID relative path,
   the default branch set, reftable backend) and registers it with `kind =
   'scratch'`, an `expires_at` and the caller's identity, in the same
   transaction as the first changeset that records its HEAD. The client then

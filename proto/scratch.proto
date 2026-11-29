@@ -8,7 +8,7 @@ import "shared.proto";
 option go_package = "github.com/feder-cr/git-ai/proto/go/gitalypb";
 
 // ScratchService manages the scratches of the storage: temporary
-// workspaces with a UUID name and a short life (doc/graft/PLAN17.md). An
+// workspaces with a bare UUID name — never a .git name — and a short life (doc/graft/PLAN17.md). An
 // agent creates a scratch, works in it, and exports it when it is done; an
 // operator publishes it to the object store and promotes it to a formal
 // repository. The scratch lifecycle is a property of the storage core: a
@@ -16,9 +16,9 @@ option go_package = "github.com/feder-cr/git-ai/proto/go/gitalypb";
 service ScratchService {
 
   // CreateScratch creates a scratch: a temporary workspace whose relative
-  // path is a UUID, born kind='scratch' with an expiry, registered in the
-  // storage core with a first changeset holding its HEAD. The initial commit
-  // is made by the client afterwards, like graft repo create --initial-commit.
+  // path is a bare UUID — never a .git name — born kind='scratch' with an
+  // expiry, registered in the storage core with a first changeset holding
+  // its HEAD. The initial commit is made by the client afterwards, like graft repo create --initial-commit.
   rpc CreateScratch(CreateScratchRequest) returns (CreateScratchResponse) {
     option (op_type) = {
       op: MUTATOR

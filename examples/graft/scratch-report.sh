@@ -4,8 +4,8 @@
 # lifecycle of doc/graft/PLAN17.md with a report as its content.
 #
 #   Act 1 — two agents, two SSH keys. The "writer" creates the scratch
-#           (a UUID name, a short life, no mirror requirement) and writes the
-#           report into it, landing on main. The "reviewer" lands an appendix
+#           (a bare UUID name — never a .git name — a short life, no mirror
+#           requirement) and writes the report into it, landing on main. The "reviewer" lands
 #           on the same scratch — multiple agents collaborating on one scratch.
 #   Act 2 — the operator lists the scratch, exports the tar archive of the
 #           branch, publishes the archive to the object store (the artifact
@@ -180,7 +180,8 @@ cat > "$writer_dir/report.html" <<EOF
 <h1>HTML report from a scratch</h1>
 <p>This report was developed by agent <code>writer</code> in a
 <strong>scratch</strong> — a temporary workspace of <code>git-ai</code>, not a
-formal repository: a UUID name, a short life, no mirror requirement.</p>
+formal repository: a bare UUID name — never a .git name — a short life,
+no mirror requirement.</p>
 <table>
   <tr><th>field</th><th>value</th></tr>
   <tr><td>scratch</td><td><code>$scratch</code></td></tr>

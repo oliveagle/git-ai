@@ -14,7 +14,7 @@ import (
 
 // TestScratchWithTheCLI runs the whole scratch life with the real graft
 // binary against a real server in authoritative mode (doc/graft/PLAN17.md):
-// the operator creates a scratch (a UUID name, an expiry), an
+// the operator creates a scratch (a bare UUID name, an expiry), an
 // agent clones it and lands a change on it, the operator lists it, exports
 // its tar archive, publishes it to the object store and promotes it to a
 // formal repository, and the scratch listing no longer shows it.
@@ -51,6 +51,7 @@ func TestScratchWithTheCLI(t *testing.T) {
 	require.Equal(t, workerName(0), agentCreated.Owner, "the caller's identity is recorded")
 	require.NotEmpty(t, agentCreated.ExpiresAt)
 	rel := agentCreated.Scratch
+	require.NotContains(t, rel, ".git", "the scratch name is a bare UUID, never a .git name")
 
 	// The agent clones the scratch and lands a change on it.
 	dir := filepath.Join(t.TempDir(), "scratch")
@@ -146,6 +147,7 @@ func TestScratchSweepArchivesTheExpired(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out), &created))
 	rel := created.Scratch
 	require.NotEmpty(t, rel)
+	require.NotContains(t, rel, ".git", "the scratch name is a bare UUID, never a .git name")
 
 	// Wait for the expiry to pass, then sweep.
 	expiresAt, err := time.Parse(time.RFC3339, created.ExpiresAt)

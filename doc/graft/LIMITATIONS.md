@@ -206,14 +206,15 @@ Git hooks use private.
   the shared token: agents may not create repositories. In shadow mode the new
   repository is not tracked until `graft storage import`.
 - A **scratch** (doc/graft/PLAN17.md) is the one creation an agent may
-  perform: `graft scratch create` makes a scratch whose name is a UUID and
-  whose life is a TTL. A scratch is not a repository: it is a temporary
+  perform: `graft scratch create` makes a scratch whose name is a bare
+  UUID and whose life is a TTL. A scratch is not a repository: it is a temporary
   workspace, and what is relaxed is the naming, the lifecycle and the mirror
   requirement, not the security — it is writable only through the reference
   policy, readable by the same rules, and tracked by the same storage core as
-  a formal repository. The name cannot be chosen (a UUID is
-  generated), an existing repository can never be turned into a scratch
-  (`kind` is written at creation), and only `PromoteScratch` changes it back.
+  a formal repository. The name cannot be chosen (a bare UUID is
+  generated, never a .git name), an existing repository can never be turned
+  into a scratch (`kind` is written at creation), and only `PromoteScratch`
+  changes it back.
   A scratch is exempt from the mirror policy; a promoted one takes the policy
   from its first push on. There is no rename on promotion: the relative path
   (the UUID) stays, and renaming under a proper name is a future step.

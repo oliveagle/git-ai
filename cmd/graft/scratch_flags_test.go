@@ -15,11 +15,11 @@ func TestScratchChecksItsArgumentsBeforeTheServer(t *testing.T) {
 	// before any server is contacted.
 	for _, args := range [][]string{
 		{"scratch", "export"},
-		{"scratch", "export", "a.git", "b.git"},
+		{"scratch", "export", "a", "b"},
 		{"scratch", "publish"},
-		{"scratch", "publish", "a.git", "b.git"},
+		{"scratch", "publish", "a", "b"},
 		{"scratch", "promote"},
-		{"scratch", "promote", "a.git", "b.git"},
+		{"scratch", "promote", "a", "b"},
 	} {
 		code, _, stderr := runCLI(t, args...)
 		require.Equal(t, exitUsage, code, args)
