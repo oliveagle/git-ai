@@ -183,7 +183,7 @@ func (s *Store) Put(ctx context.Context, key string, r io.Reader) error {
 	writeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	opts := &blob.WriterOptions{IfNotExist: true, BufferSize: 512 * 1024, MaxConcurrency: 1}
+	opts := &blob.WriterOptions{IfNotExist: true, BufferSize: 8 * 1024 * 1024, MaxConcurrency: 1}
 	var file *os.File
 	if s.root != "" {
 		opts.ContentType = fileContentType
