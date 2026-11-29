@@ -80,7 +80,7 @@ func TestScratchWithTheCLI(t *testing.T) {
 		Commit string `json:"commit"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(pubOut), &published))
-	require.Contains(t, published.Key, "artifacts/"+rel+"/"+landed+".tar", "the key names the repository and the commit")
+	require.Contains(t, published.Key, "artifacts/"+rel+"/"+landed+".tar", "the key names the scratch and the commit")
 	require.Equal(t, landed, published.Commit)
 
 	// The operator promotes the scratch: it leaves the scratch

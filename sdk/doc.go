@@ -22,9 +22,9 @@
 //     may call Head, HasReferences, ReferenceExists, ZeroOID and CreateBranch
 //     (the server allows the two extra reads to agents).
 //   - CreateScratch creates a scratch: a UUID name, a short life
-//     (doc/graft/PLAN17.md). It is the one repository creation an agent may
+//     (doc/graft/PLAN17.md). It is the one creation an agent may
 //     perform. ListScratches lists them and ExportScratch streams the tar
-//     archive of a revision; PublishScratch (the artifact-repository step)
+//     archive of a revision; PublishScratch (the artifact step)
 //     and PromoteScratch (the move to a formal repository) are operator
 //     actions.
 //

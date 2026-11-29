@@ -25,18 +25,21 @@ const scratchUsage = "scratch requires a subcommand: create, list, export, publi
 
 // scratchHelp explains graft scratch below its synopsis.
 const scratchHelp = `Scratches are temporary: their name is a UUID, they expire after a short
-life, and they are swept away (doc/graft/PLAN17.md). An agent works in one
-like any repository; an operator exports it, publishes it to the object store,
-or promotes it to a formal repository.
+life, and they are swept away (doc/graft/PLAN17.md). A scratch is not a
+repository: it is a temporary workspace with no mirror requirement and no
+formal repository attributes. An agent works in one like a temporary library;
+an operator exports it, publishes it to the artifact store, or promotes it
+to a formal repository.
 
 - create makes a scratch (a UUID name, the default branch set) and its initial
-  commit (README.md), like graft repo create --initial-commit. It needs the
-  server address; with an agent key an agent may create one too.
+  commit (README.md), like the initial commit of graft repo create
+  --initial-commit. It needs the server address; with an agent key an agent
+  may create one too.
 - list shows the scratches, their owner, and when they expire.
 - export SCRATCH streams the tar archive of a revision (default: the default
   branch) to -o FILE, or to stdout without -o.
 - publish SCRATCH uploads that archive to the object store of the storage core
-  and prints the key: the artifact-repository step. It is an operator action.
+  and prints the key: the artifact step. It is an operator action.
 - promote SCRATCH takes a scratch out of the scratch lifecycle: its kind
   becomes formal, its expiry clears, and the mirror policy applies to it from
   then on. It is an operator action.
@@ -138,7 +141,7 @@ func scratchCreate(ctx context.Context, out io.Writer, o *options, f *scratchFla
 	// The initial commit is made through the operations policy, like the
 	// initial commit of graft repo create --initial-commit.
 	user := sdk.User{ID: pick(o.user, anonymousUser), Username: pick(o.user, anonymousUser), Name: author.Name, Email: author.Email}
-	tip, created, err := ensureInitialCommit(ctx, scratch.Repo, scratch.DefaultBranch, user, author)
+	tip, created, err := ensureInitialCommit(ctx, scratch.Git, scratch.DefaultBranch, user, author)
 	if err != nil {
 		return fmt.Errorf("scratch %s: %w", displayText(scratch.RelativePath), err)
 	}

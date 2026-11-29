@@ -32,7 +32,7 @@ type repoState struct {
 	readClosedAt time.Time
 	readClosedBy string
 	purgeAfter   time.Time
-	// kind is "formal" or "scratch": a scratch repository is temporary and
+	// kind is "formal" or "scratch": a scratch is temporary and
 	// expires (doc/graft/PLAN17.md). expiresAt is when it is swept, zero for a
 	// formal repository; scratchOwner is its creator.
 	kind         string

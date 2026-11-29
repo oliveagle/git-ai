@@ -25,14 +25,14 @@ func (s *Store) ListScratches(ctx context.Context, storage string) ([]corestore.
 
 		rows, err := tx.QueryContext(ctx, s.bind(query), args...)
 		if err != nil {
-			return fmt.Errorf("list scratch repositories: %w", err)
+			return fmt.Errorf("list scratches: %w", err)
 		}
 		defer rows.Close()
 
 		for rows.Next() {
 			r, err := scanRepoState(rows.Scan)
 			if err != nil {
-				return fmt.Errorf("scan scratch repository: %w", err)
+				return fmt.Errorf("scan scratch: %w", err)
 			}
 			repos = append(repos, toRepository(r))
 		}
@@ -60,14 +60,14 @@ func (s *Store) ExpiredScratches(ctx context.Context, storage string, at time.Ti
 
 		rows, err := tx.QueryContext(ctx, s.bind(query), args...)
 		if err != nil {
-			return fmt.Errorf("list expired scratch repositories: %w", err)
+			return fmt.Errorf("list expired scratches: %w", err)
 		}
 		defer rows.Close()
 
 		for rows.Next() {
 			var storage, relativePath string
 			if err := rows.Scan(&storage, &relativePath); err != nil {
-				return fmt.Errorf("scan expired scratch repository: %w", err)
+				return fmt.Errorf("scan expired scratch: %w", err)
 			}
 			keys = append(keys, corestore.RepoKey{Storage: storage, RelativePath: relativePath})
 		}
@@ -96,7 +96,7 @@ func (s *Store) PromoteScratch(ctx context.Context, key corestore.RepoKey) (core
 		}
 
 		if _, err := tx.ExecContext(ctx, s.bind("UPDATE graft_repositories SET kind = 'formal', expires_at = NULL, scratch_owner = NULL WHERE repo_id = ?"), r.id); err != nil {
-			return fmt.Errorf("promote scratch repository: %w", err)
+			return fmt.Errorf("promote scratch: %w", err)
 		}
 
 		r.kind = "formal"

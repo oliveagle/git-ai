@@ -17,7 +17,7 @@ type ScratchOptions struct {
 	// TTL is how long the scratch lives, from its creation. Zero
 	// takes the server's default (doc/graft/PLAN17.md).
 	TTL time.Duration
-	// DefaultBranch is the branch that HEAD of the new repository points to.
+	// DefaultBranch is the branch that HEAD of the new scratch points to.
 	// Empty takes "main".
 	DefaultBranch string
 	// Storage is the storage the scratch is created on. Empty
@@ -25,10 +25,15 @@ type ScratchOptions struct {
 	Storage string
 }
 
-// Scratch is one scratch of the storage.
+// Scratch is one scratch of the storage: a temporary workspace with a UUID
+// name, a short life and no mirror requirement — never a formal repository
+// (doc/graft/PLAN17.md).
 type Scratch struct {
-	// Repo is a handle to the repository.
-	Repo *Repo
+	// Git is the git handle to the scratch: a scratch's technical under-
+	// the-hood is a git repository the storage core tracks, and an agent
+	// lands changes on it — the handle, not the name, is what an agent
+	// lands changes through.
+	Git *Repo
 	// RelativePath is the scratch's path relative to its storage.
 	RelativePath string
 	// Owner is the identity that created the scratch.
@@ -43,8 +48,8 @@ type Scratch struct {
 	DefaultBranch string
 }
 
-// CreateScratch creates a scratch on the server: a repository whose
-// relative path is a UUID, born with an expiry. An agent may call it; a
+// CreateScratch creates a scratch on the server: a temporary workspace
+// whose name is a UUID, born with an expiry. An agent may call it; a
 // scratch is never a formal repository (doc/graft/PLAN17.md).
 func (c *Client) CreateScratch(ctx context.Context, opts ScratchOptions) (*Scratch, error) {
 	resp, err := gitalypb.NewScratchServiceClient(c.conn).CreateScratch(ctx, &gitalypb.CreateScratchRequest{
@@ -68,7 +73,7 @@ func (c *Client) CreateScratch(ctx context.Context, opts ScratchOptions) (*Scrat
 	}
 
 	return &Scratch{
-		Repo:          c.Repo(resp.GetRelativePath()),
+		Git:           c.Repo(resp.GetRelativePath()),
 		RelativePath:  resp.GetRelativePath(),
 		Owner:         resp.GetOwner(),
 		CreatedAt:     createdAt,
@@ -96,7 +101,7 @@ func (c *Client) ListScratches(ctx context.Context, storage string) ([]Scratch, 
 			return nil, status.Errorf(codes.Internal, "the server returned an invalid expiry %q: %v", s.GetExpiresAt(), err)
 		}
 		scratches = append(scratches, Scratch{
-			Repo:         c.Repo(s.GetRelativePath()),
+			Git:          c.Repo(s.GetRelativePath()),
 			RelativePath: s.GetRelativePath(),
 			Owner:        s.GetOwner(),
 			CreatedAt:    createdAt,

@@ -247,7 +247,7 @@ var sqliteMigrations = []*migrate.Migration{
 	},
 	{
 		// The scratch lifecycle of a repository (doc/graft/PLAN17.md): the
-		// kind of the repository, the expiry of a scratch repository and the
+		// kind of the repository, the expiry of a scratch and the
 		// identity that created it. Existing repositories are formal.
 		Id: "20261129000000_graft_scratch",
 		Up: []string{

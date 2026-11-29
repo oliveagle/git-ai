@@ -41,7 +41,7 @@ database, a worker host or a model endpoint.
 | `GET /api/backups` | The verdict of the backup gate, the lag of every repository and the disks |
 | `GET /api/ci` | The telemetry of the CI server: the pipelines, the repositories and the agents |
 | `GET /api/artifacts` | The published artifacts of the object store: their keys and sizes |
-| `GET /artifacts/<repository>/<commit>.tar` | A published artifact, when the service is configured with the object store: the key a `graft scratch publish` returns is a URL of this site (PLAN17) |
+| `GET /artifacts/<scratch>/<commit>.tar` | A published artifact, when the service is configured with the object store: the key a `graft scratch publish` returns is a URL of this site (PLAN17) |
 | `POST /api/actions/repo-create` | Registers a repository, with the credentials of the server |
 | `POST /api/actions/land` | Commits a workspace and lands it on a branch |
 | `POST /api/actions/mirror-push` | Publishes a repository to a mirror |

@@ -12,7 +12,7 @@ import (
 )
 
 // handleArtifacts serves a published artifact over HTTP: the tar archive a
-// PublishScratch uploaded under artifacts/<repository>/<commit>.tar. It is
+// PublishScratch uploaded under artifacts/<scratch>/<commit>.tar. It is
 // the artifact site of the deployment: the key a publish returns is a URL of
 // this handler (doc/graft/PLAN17.md). The handler reads only, and only the
 // artifacts namespace of the object store.

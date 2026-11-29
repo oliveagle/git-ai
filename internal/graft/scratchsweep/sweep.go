@@ -115,7 +115,7 @@ func (r *Runner) Sweep(ctx context.Context, opts Options) (Result, error) {
 
 		task := Task{Scratch: scratch.RelativePath}
 		archiveCtx, cancel := context.WithTimeout(ctx, timeout)
-		_, err := scratch.Repo.StorageArchive(archiveCtx)
+		_, err := scratch.Git.StorageArchive(archiveCtx)
 		cancel()
 		if err != nil {
 			task.Status = TaskFailed

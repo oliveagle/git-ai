@@ -779,7 +779,7 @@ func proofCases() map[string]func(t *testing.T, n node, s seed) {
 			require.Empty(t, targets)
 		},
 		"/gitaly.ScratchService/PublishScratch": func(t *testing.T, n node, s seed) {
-			// A scratch repository, a commit on its default branch, and the
+			// A scratch, a commit on its default branch, and the
 			// archive published to the object store: a repository-scoped
 			// mutator that moves no reference (doc/graft/PLAN17.md).
 			created, err := gitalypb.NewScratchServiceClient(n.conn).CreateScratch(n.ctx, &gitalypb.CreateScratchRequest{

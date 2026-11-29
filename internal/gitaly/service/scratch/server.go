@@ -1,9 +1,9 @@
-// Package scratch implements the ScratchService: the temporary repositories
-// of the storage with a UUID name and a short life (doc/graft/PLAN17.md). A
-// scratch is a normal repository of the storage core, born kind='scratch'
-// with an expiry; an agent creates one, works in it like any repository, and
-// exports it when it is done, and an operator publishes it to the object
-// store or promotes it to a formal repository.
+// Package scratch implements the ScratchService: the temporary scratches
+// of the storage with a UUID name and a short life (doc/graft/PLAN17.md).
+// A scratch is not a repository: it is a temporary workspace an agent works
+// in. The storage core models it as a repository row (kind='scratch') — an
+// agent lands changes on it, it archives like any repository — but the
+// user-facing word is scratch, never repo.
 package scratch
 
 import (
@@ -45,9 +45,9 @@ func NewServer(deps *service.Dependencies) gitalypb.ScratchServiceServer {
 	return &server{deps: deps}
 }
 
-// CreateScratch creates a scratch: a repository whose relative path is a
-// UUID, born kind='scratch' with an expiry, registered in the storage core
-// with a first changeset holding its HEAD. The initial commit is made by the
+// CreateScratch creates a scratch: a temporary workspace whose relative
+// path is a UUID, born kind='scratch' with an expiry, registered in the
+// storage core with a first changeset holding its HEAD. The initial commit is made by the
 // client afterwards, like graft repo create --initial-commit.
 func (s *server) CreateScratch(ctx context.Context, req *gitalypb.CreateScratchRequest) (*gitalypb.CreateScratchResponse, error) {
 	if s.deps.GraftStorage == nil {
@@ -106,7 +106,7 @@ func (s *server) CreateScratch(ctx context.Context, req *gitalypb.CreateScratchR
 		return nil, structerr.NewInternal("creating the scratch: %w", err)
 	}
 
-	// Register the repository in the storage core, born a scratch,
+	// Register the scratch in the storage core, born a scratch,
 	// with a first changeset holding its HEAD, and write the local watermark
 	// so that the catch-up recognizes the local copy.
 	local := s.deps.LocalRepositoryFactory.Build(repo)
@@ -120,7 +120,7 @@ func (s *server) CreateScratch(ctx context.Context, req *gitalypb.CreateScratchR
 	}
 	head, ok := refs["HEAD"]
 	if !ok {
-		return nil, structerr.NewInternal("the created repository has no HEAD")
+		return nil, structerr.NewInternal("the created scratch has no HEAD")
 	}
 
 	actor := identity.Actor(ctx, "unknown")
@@ -143,11 +143,11 @@ func (s *server) CreateScratch(ctx context.Context, req *gitalypb.CreateScratchR
 	}
 
 	if path, err := s.deps.StorageLocator.GetRepoPath(ctx, repo, storage.WithRepositoryVerificationSkipped()); err == nil {
-		// The repository is registered: without a watermark the next catch-up
+		// The scratch is registered: without a watermark the next catch-up
 		// replaces the local copy by a hydrated one, so the creation still
 		// succeeded. A failure is logged, not returned.
 		if err := gitops.WriteWatermark(path, corestore.Watermark{RepoID: registered.ID, Seq: registered.HeadSeq}); err != nil {
-			s.deps.Logger.WithError(err).WarnContext(ctx, "scratch: writing the watermark of a created repository")
+			s.deps.Logger.WithError(err).WarnContext(ctx, "scratch: writing the watermark of a created scratch")
 		}
 	}
 
@@ -223,7 +223,7 @@ func (s *server) ExportScratch(req *gitalypb.ExportScratchRequest, stream gitaly
 
 // PublishScratch uploads the tar archive of a revision of a scratch to the
 // object store of the storage core, under a key that names the scratch and
-// the commit, and returns the key. It is the artifact-repository step
+// the commit, and returns the key. It is the artifact step
 // (doc/graft/PLAN17.md).
 func (s *server) PublishScratch(ctx context.Context, req *gitalypb.PublishScratchRequest) (*gitalypb.PublishScratchResponse, error) {
 	if s.deps.GraftStorage == nil || s.deps.GraftStorage.Blobs == nil {
@@ -233,11 +233,11 @@ func (s *server) PublishScratch(ctx context.Context, req *gitalypb.PublishScratc
 	record, err := s.deps.GraftStorage.Meta.GetRepository(ctx, corestore.KeyOf(req.GetRepository()))
 	switch {
 	case errors.Is(err, corestore.ErrRepositoryNotFound):
-		return nil, structerr.NewNotFound("the repository %s is not known to the storage core", req.GetRepository().GetRelativePath())
+		return nil, structerr.NewNotFound("the scratch %s is not known to the storage core", req.GetRepository().GetRelativePath())
 	case err != nil:
-		return nil, structerr.NewUnavailable("storage core: read the repository: %w", err)
+		return nil, structerr.NewUnavailable("storage core: read the scratch: %w", err)
 	case record.Kind != "scratch":
-		return nil, structerr.NewFailedPrecondition("the repository %s is not a scratch: publish the artifacts of a scratch, and promote it once it is done", req.GetRepository().GetRelativePath())
+		return nil, structerr.NewFailedPrecondition("%s is not a scratch: publish the archive of a scratch, and promote it once it is done", req.GetRepository().GetRelativePath())
 	}
 
 	revision := strings.TrimSpace(req.GetRevision())
@@ -290,9 +290,9 @@ func (s *server) PromoteScratch(ctx context.Context, req *gitalypb.PromoteScratc
 	_, err := s.deps.GraftStorage.Meta.PromoteScratch(ctx, corestore.KeyOf(req.GetRepository()))
 	switch {
 	case errors.Is(err, corestore.ErrRepositoryNotFound):
-		return nil, structerr.NewNotFound("the repository %s is not known to the storage core", req.GetRepository().GetRelativePath())
+		return nil, structerr.NewNotFound("the scratch %s is not known to the storage core", req.GetRepository().GetRelativePath())
 	case errors.Is(err, corestore.ErrRepositoryNotScratch):
-		return nil, structerr.NewFailedPrecondition("the repository %s is not a scratch", req.GetRepository().GetRelativePath())
+		return nil, structerr.NewFailedPrecondition("%s is not a scratch", req.GetRepository().GetRelativePath())
 	case err != nil:
 		return nil, structerr.NewInternal("storage core: promote the scratch: %w", err)
 	}

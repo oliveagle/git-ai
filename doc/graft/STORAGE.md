@@ -287,24 +287,26 @@ diverges or the connectivity check fails.
 
 ### Scratches
 
-A **scratch** is a repository whose row carries `kind = 'scratch'`,
-`expires_at` and `owner` (PLAN17). It is the temporary repository of the
-storage: a UUID name, a short life, no mirror requirement. The scratch
-lifecycle acts only on `kind = 'scratch'`, so an agent can never turn a formal
+A **scratch** is a temporary workspace whose row carries `kind = 'scratch'`,
+`expires_at` and `owner` (PLAN17). A scratch is not a repository: a UUID name,
+a short life, no mirror requirement — none of the attributes of a formal
+repository. The storage core models it as a repository row (an agent lands
+changes on it and it archives like any repository), but the user-facing name
+is scratch, never repository. The scratch lifecycle acts only on
+`kind = 'scratch'`, so an agent can never turn a formal
 repository into a scratch — `kind` is written at creation and only
 `PromoteScratch` changes it.
 
-- `ScratchService/CreateScratch` creates the repository (a UUID relative path,
+- `ScratchService/CreateScratch` creates the scratch (a UUID relative path,
   the default branch set, reftable backend) and registers it with `kind =
   'scratch'`, an `expires_at` and the caller's identity, in the same
   transaction as the first changeset that records its HEAD. The client then
-  makes the initial commit. It is the one repository creation an agent may
-  perform.
+  makes the initial commit. It is the one creation an agent may perform.
 - `ListScratches` lists the live scratches (an archived one is in the
   archive, not in the listing) and `ExportScratch` streams the tar archive of
   a revision.
 - `PublishScratch` uploads that archive to the object store under
-  `artifacts/<repository>/<commit>.tar` — the artifact-repository step — and
+  `artifacts/<scratch>/<commit>.tar` — the artifact step — and
   `PromoteScratch` flips the row to `kind = 'formal'`, clears the expiry and
   the owner, and applies the mirror policy from then on.
 - The sweep (the `graft-scratch-sweep` job, or `graft scratch sweep` by hand)

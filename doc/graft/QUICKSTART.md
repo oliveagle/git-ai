@@ -205,11 +205,12 @@ same tip is a typical example.
 
 Most work is not a project: an agent writes a small tool — a few scripts — or
 an HTML report, saves it, and is done. A **scratch** is that: a temporary
-repository with a UUID name and a short life (doc/graft/PLAN17.md). An agent
-creates one, works in it like any repository, and exports it when it is done;
-an operator publishes it to the object store or promotes it to a formal
-repository; and the sweep of the job layer archives it once it expires, never
-directly deleting it.
+workspace with a UUID name and a short life (doc/graft/PLAN17.md). A scratch
+is not a repository: it has no mirror requirement and none of the attributes
+of a formal repository. An agent creates one and works in it like a
+temporary library, exports it when it is done; an operator publishes it to
+the object store or promotes it to a formal repository; and the sweep of the
+job layer archives it once it expires, never directly deleting it.
 
 ```shell
 # An agent creates a scratch and lands a change on it.

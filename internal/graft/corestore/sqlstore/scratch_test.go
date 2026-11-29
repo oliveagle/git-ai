@@ -11,7 +11,7 @@ import (
 	"github.com/feder-cr/git-ai/internal/graft/corestore/sqlstore"
 )
 
-// TestScratchLifecycle registers a scratch repository with an expiry and an
+// TestScratchLifecycle registers a scratch with an expiry and an
 // owner, lists it, finds it among the expired once its expiry passed, and
 // promotes it to a formal repository. A repository is born scratch or formal:
 // only PromoteScratch changes the kind (doc/graft/PLAN17.md).
@@ -36,7 +36,7 @@ func TestScratchLifecycle(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "scratch", got.Kind)
 		require.Equal(t, "agent-1", got.ScratchOwner)
-		require.False(t, got.ExpiresAt.IsZero(), "a scratch repository has an expiry")
+		require.False(t, got.ExpiresAt.IsZero(), "a scratch has an expiry")
 		require.False(t, got.CreatedAt.IsZero())
 
 		// It is listed, and the storage filter applies.
@@ -77,7 +77,7 @@ func TestScratchLifecycle(t *testing.T) {
 		require.Equal(t, "formal", got.Kind)
 		require.True(t, got.ExpiresAt.IsZero())
 
-		// It is no longer a scratch repository: listing and expiry are empty,
+		// It is no longer a scratch: listing and expiry are empty,
 		// and promoting again is refused.
 		scratches, err = s.ListScratches(ctx, key.Storage)
 		require.NoError(t, err)
@@ -94,7 +94,7 @@ func TestScratchLifecycle(t *testing.T) {
 	})
 }
 
-// TestScratchSweptLeavesTheListing checks that a swept scratch repository —
+// TestScratchSweptLeavesTheListing checks that a swept scratch —
 // one the sweep archived through the archive lifecycle — drops out of the
 // scratch listing and of the expiry query, so a sweep never archives it again
 // (doc/graft/PLAN17.md, the sweep).
@@ -120,7 +120,7 @@ func TestScratchSweptLeavesTheListing(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, scratches, 1)
 
-		// The sweep archives the expired scratch repository: the listing no
+		// The sweep archives the expired scratch: the listing no
 		// longer shows it, and the expiry query no longer returns it.
 		_, err = s.ArchiveRepository(ctx, key, "graft-scratch-sweep")
 		require.NoError(t, err)
@@ -140,7 +140,7 @@ func TestScratchSweptLeavesTheListing(t *testing.T) {
 	})
 }
 
-// TestScratchDefaultTTL registers a scratch repository without a TTL and
+// TestScratchDefaultTTL registers a scratch without a TTL and
 // checks that the server default applies.
 func TestScratchDefaultTTL(t *testing.T) {
 	forEachDialect(t, func(t *testing.T, ctx context.Context, s *sqlstore.Store) {
