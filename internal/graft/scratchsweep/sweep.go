@@ -85,8 +85,8 @@ type Runner struct {
 }
 
 // Sweep archives the expired scratches of the storage and returns
-// what it did. A repository whose expiry has not passed is left alone, and a
-// repository whose archive failed keeps its failure in the task and does not
+// what it did. A scratch whose expiry has not passed is left alone, and a
+// scratch whose archive failed keeps its failure in the task and does not
 // stop the sweep.
 func (r *Runner) Sweep(ctx context.Context, opts Options) (Result, error) {
 	timeout := opts.TaskTimeout

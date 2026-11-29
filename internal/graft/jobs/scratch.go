@@ -49,7 +49,7 @@ func ScratchSweepWorkflow(ctx workflow.Context, in ScratchSweepInput) (ScratchSw
 }
 
 // ScratchSweep archives the expired scratches of the storage the
-// worker names. The archiving of one repository is bounded, so that a server
+// worker names. The archiving of one scratch is bounded, so that a server
 // that hangs cannot hold the sweep.
 func (a Activities) ScratchSweep(ctx context.Context, in ScratchSweepInput) (ScratchSweepResult, error) {
 	if a.Options.Scratch.Address == "" {

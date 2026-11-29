@@ -11,8 +11,8 @@ import (
 func TestScratchChecksItsArgumentsBeforeTheServer(t *testing.T) {
 	t.Parallel()
 
-	// A subcommand that needs a repository path refuses the wrong number of
-	// arguments, before any server is contacted.
+	// A subcommand that needs a scratch refuses the wrong number of arguments,
+	// before any server is contacted.
 	for _, args := range [][]string{
 		{"scratch", "export"},
 		{"scratch", "export", "a.git", "b.git"},
