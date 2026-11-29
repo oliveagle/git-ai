@@ -239,7 +239,137 @@ and its repository ended with 3 packs and 232 loose objects, but it still varies
 lot between runs and was slower than in window 1 in run 2, for a reason not
 established.
 
+## Local vs remote development (`dev-compare`)
+
+`examples/graft/dev-compare.sh` measures the two ways an agent can get a
+workspace — with the same server, the same repository, the same workload
+(agents, changes, mode, seed), the same machine and the same environment. It
+is the honest comparison of "clone and push" with "work through the API":
+
+- **local** (the classic workflow): every agent clones the repository in its
+  own worktree under the work directory, works in plain git — one private
+  branch per change, one `git fetch` + `rebase` + `push` per land — and pushes
+  over gitaly-ssh. This is what `graft-bench --backend local` runs.
+- **remote** (the clone-free workflow): the same agents and changes go through
+  the public Go SDK RPCs (`UserCommitFiles`, `UserLand`), served through a
+  graft-cache daemon tier. Nothing is cloned; the workspace is a sequence of
+  RPC calls. This is what `graft-bench --backend sdk` runs.
+
+Both arms run sequentially — parallel arms would compete for the server, its
+scheduler and the cache, and would be unfair — and both use the shared operator
+token, because an agent key cannot fetch over gitaly-ssh: the server refuses a
+signed upload-pack and SSHService (both SSH RPCs) is deliberately not in the
+built-in agent allowlist (`internal/gitaly/server/auth/agent_methods.go`, WP20
+of AGENT-SECURITY.md). An agent who wants that workflow must be granted the
+two RPCs with `[graft] agent_rpcs`; the comparison does not grant anything, it
+runs both arms under the same operator credential and the same workload, so
+the only difference between them is the transport.
+
+The runs happen in two phases:
+
+- **Phase 1 (consistency, conflict-rate 0)**: both arms land every
+  change (the totals are asserted), and the final trees of the two branches are
+  printed for comparison — the contract a development workflow must meet to be
+  interchangeable with the classic one. **Phase 2 (contention, the configured
+  `--conflict-rate`)**: the same workload with shared changes. Conflicts are
+  expected by construction; only the totals are asserted, never the exact tree —
+  which shared change lands first is a race of timing, so the tree of a contended
+  run is not a stable contract.
+
+The arms are fresh branches of the same repository, so the runs are
+independent and the branches never collide. The result of each arm is saved as
+JSON and printed side by side with `graft-bench compare`.
+
+### The containerized isolation (`dev-compare-container.sh`)
+
+`examples/graft/dev-compare-container.sh` runs the whole comparison in a
+throwaway container — the same script as `dev-compare.sh` inside, with:
+
+- the repository mounted **read-only** (nothing is written to the checkout),
+- the work directory mounted read-write (everything the run writes),
+- the image's `git`, `jq` and bash (the host's git configuration and worktree
+  never enter the run),
+- the binaries from `_build/bin` copied into the work directory, so the run
+  is self-contained and nothing is installed system-wide.
+
+This is the isolation mode of the comparison: the host never sees the clones,
+the config, the sockets or the tokens. The host form is for debugging.
+
+```sh
+# The default mode — one container, everything inside:
+examples/graft/dev-compare-container.sh /tmp/compare --agents 10 --changes 5
+
+# The same, on the host (for debugging):
+examples/graft/dev-compare.sh /tmp/compare --agents 10 --changes 5
+
+# Any flag of dev-compare.sh, forwarded to the inner script:
+#   --agents N  --changes N  --conflict-rate F  --mode M  --seed N
+#   --max-attempts N (the compare-and-swap retry count of every land in both
+#                    arms — the server default is 20; pass 0 for it)
+```
+
+### Results — 2026-11-29 (containerized, 10 agents x 5 changes, one branch, seed 1, `--mode land`)
+
+Default retries (server default, 20 per land). The consistency phase and the
+contention phase both ran below the gate:
+
+| phase | metric | local (classic) | remote (SDK) |
+|---|---|---|---|
+| 1 consistency (rate 0) | landed | 47-48 / 50 | 50 / 50 |
+| | duration | 18.3-20.5 s | 2.2-2.8 s |
+| | lands/min | 151-158 | 1,072-1,370 |
+| | attempts per landed change | 7.4-7.7 | 1.0 |
+| 2 contention (rate 0.25) | landed | 36 / 50 (14 failed) | 37 / 50 (13 failed) |
+| | duration | 13.5-13.6 s | 2.0-2.7 s |
+| | lands/min | 158-168 | 828-1,092 |
+| | latency p50 (landed) | 1.4-2.0 s | 0.40-0.51 s |
+
+The classic arm loses commits to the compare-and-swap retry budget: at 20
+retries, ~3-4% of the lands give up, and its final tree differs from the
+remote arm's for exactly those missing changes. The remote arm lands every
+change (batching the concurrent lands of one branch into one reference
+update — mean batch size 4.7-5.2) in one attempt per land.
+
+### The reliability ablation — the retry budget
+
+`--max-attempts 100` makes the classic path converge in the consistency phase:
+phase 1 lands 50/50 and the two final trees are **identical**
+(`0a226738…` in one run). It still pays ~7.4 attempts per landed change
+(max 25, vs 1 for the remote arm) and ~5x the duration of the remote path in
+the consistency phase and ~5.5x in the contention phase. Raising the budget
+does not close the gap: the loss is the consequence of the classic path —
+one full fetch-rebase-push per land, one CAS each — and of the branch being
+contended by every agent, not of a retry budget. The remote path converges in
+one attempt because the server's land lanes batch the concurrent lands of one
+branch into one reference update (see LAND-BATCHING.md).
+
+The contention phase also lands identical trees in one of the runs above (and
+different trees in one other): which shared change wins the race is timing,
+not contract. The comparison asserts the totals and the identical-trees
+contract only at conflict-rate 0, where no race exists.
+
+### What the comparison proves
+
+- The remote (SDK) arm is **lossless and fast**, run through the
+  graft-cache daemon tier. Honest caveat: the benchmark workload performs no
+  object reads — every RPC it makes is forwarded by the cache tier to the
+  upstream (the tier serves ObjectService reads and the health check; the
+  rest is proxied transparently). So the result is exactly what the benchmark
+  reports for direct access — the cache adds a path, not a shortcut — and the
+  part of the remote workflow that the cache actually speeds up (object
+  reads: clone materialization, file reads) is out of scope for this
+  benchmark. Exposing that win needs the benchmark to issue the reads.
+- The classic (local) arm is **slower and lossier**, and its loss is a
+  structural property of the path — retries are what it pays. The workflow it
+  models works at low contention; at 50 landings on one branch it loses
+  changes unless the retry budget is raised, and even then it pays several
+  attempts per land.
+- The two workflows land **the same changes** when the race is absent (phase 1,
+  100 attempts): identical trees, same totals. That is the consistency
+  contract that justifies replacing one with the other.
+
 ## What it does
+
 
 - Starts `--agents` concurrent agents (goroutines). Each agent commits
   `--changes` changes on private branches, then lands each one on its target

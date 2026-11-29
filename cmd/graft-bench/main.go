@@ -51,6 +51,9 @@ type options struct {
 	storage    string
 	repo       string
 	createRepo bool
+	backend    string
+	gitalySSH  string
+	workDir    string
 	format     string
 	label      string
 	jsonOut    string
@@ -112,7 +115,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	defer func() { _ = client.Close() }()
 
-	res, runErr := Run(ctx, opts.config, NewSDKBackend(client, opts.repo))
+	backend, freshWorkDir, err := newBenchBackend(opts, client)
+	if err != nil {
+		fmt.Fprintf(stderr, "graft-bench: %v\n", err)
+		return 1
+	}
+
+	res, runErr := Run(ctx, opts.config, backend)
 	if runErr != nil && res.Changes == 0 {
 		fmt.Fprintf(stderr, "graft-bench: %v\n", runErr)
 		return 1
@@ -130,7 +139,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	if runErr != nil {
 		fmt.Fprintf(stderr, "graft-bench: %v\n", runErr)
+		if freshWorkDir != "" {
+			fmt.Fprintf(stderr, "graft-bench: the clone work directory was kept at %s for debugging\n", freshWorkDir)
+		}
 		return 1
+	}
+
+	if freshWorkDir != "" {
+		_ = os.RemoveAll(freshWorkDir)
 	}
 
 	return 0
@@ -147,6 +163,9 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	fs.StringVar(&opts.agentKey, "agent-key", "", "private key of the agent, which signs every request (default $GRAFT_AGENT_KEY)")
 	fs.StringVar(&opts.storage, "storage", sdk.DefaultStorage, "storage name")
 	fs.StringVar(&opts.repo, "repo", "", "relative path of the repository (required; with --repos, the base name of the repositories)")
+	backend := fs.String("backend", "sdk", "transport of the run: \"sdk\" (the RPCs of the benchmark) or \"local\" (full clone + plain git)")
+	gitalySSH := fs.String("gitaly-ssh", "", "path of the gitaly-ssh binary (required with --backend local)")
+	workDir := fs.String("work-dir", "", "root directory of the agent clones (default: a fresh temporary directory)")
 	addrs := fs.String("addrs", "", "comma-separated server addresses, one Gitaly per address (replaces --address; repositories are placed round robin)")
 	fs.IntVar(&opts.repos, "repos", 0, "number of repositories, placed round robin over the nodes and worked on round robin by the agents (default: one per address)")
 	fs.BoolVar(&opts.createRepo, "create-repo", false, "create the repository first, through the server's RepositoryService (needs --token)")
@@ -181,6 +200,10 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	}
 	opts.token, opts.agentKey = token, agentKey
 
+	opts.backend = *backend
+	opts.gitalySSH = *gitalySSH
+	opts.workDir = *workDir
+
 	opts.config.Mode = Mode(*mode)
 	opts.config.MaxAttempts = int32(*maxAttempts)
 
@@ -204,6 +227,16 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 		return options{}, errors.New("--label must not contain | or newlines")
 	case opts.timeout <= 0:
 		return options{}, errors.New("--timeout must be positive")
+	case opts.backend != "sdk" && opts.backend != "local":
+		return options{}, fmt.Errorf("unknown backend %q, want sdk or local", opts.backend)
+	case opts.backend == "local" && opts.gitalySSH == "":
+		return options{}, errors.New("--backend local needs --gitaly-ssh")
+	case opts.backend == "local" && opts.agentKey != "":
+		return options{}, errors.New("--backend local cannot use --agent-key: an agent key cannot fetch over gitaly-ssh, so every change runs with the shared token")
+	case opts.backend == "local" && opts.token == "":
+		return options{}, errors.New("--backend local needs the shared token (--token or GRAFT_TOKEN)")
+	case opts.backend == "local" && place.multi:
+		return options{}, errors.New("--backend local does not support --addrs or --repos")
 	}
 
 	if err := opts.config.Validate(); err != nil {
@@ -327,4 +360,33 @@ func writeFile(path string, write func(io.Writer) error) (err error) {
 	}
 
 	return bw.Flush()
+}
+
+// newBenchBackend builds the backend of the run. The local backend also
+// creates the work directory of the agent clones; the returned string is the
+// freshly created work directory (empty when the caller kept --work-dir), so
+// the caller can remove it after a successful run.
+func newBenchBackend(opts options, client *sdk.Client) (Backend, string, error) {
+	if opts.backend == "sdk" {
+		return NewSDKBackend(client, opts.repo), "", nil
+	}
+
+	workDir := opts.workDir
+	freshWorkDir := ""
+	if workDir == "" {
+		tmp, err := os.MkdirTemp("", "graft-bench-local-*")
+		if err != nil {
+			return nil, "", fmt.Errorf("create work directory: %w", err)
+		}
+		workDir = tmp
+		freshWorkDir = tmp
+	}
+
+	return NewLocalGitBackend(client.Repo(opts.repo), LocalGitBackendOptions{
+		Address:     opts.address,
+		Storage:     opts.storage,
+		GitalySSH:   opts.gitalySSH,
+		SharedToken: opts.token,
+		WorkDir:     workDir,
+	}), freshWorkDir, nil
 }

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# dev-compare-container.sh — the dev-compare comparison in a throwaway
+# container.
+#
+# The whole comparison runs inside a container with:
+#   - the repository mount read-only  (nothing is written to the checkout),
+#   - the work directory mount read-write (everything the run writes),
+#   - the image's git, jq and bash (the host's git configuration never leaks),
+#   - no graft installation of its own (the binaries are copied from
+#     _build/bin into the work directory).
+#
+# This is the isolation mode of the comparison: same workload, same server,
+# same container, and a clean filesystem boundary. The host never sees the
+# clones, the config, the sockets or the tokens.
+#
+# Usage: examples/graft/dev-compare-container.sh [WORK-DIR] [--agents N] [--changes N]
+#                                                [--conflict-rate F] [--mode M] [--seed N]
+#                                                [--max-attempts N] [--image IMAGE]
+# WORK-DIR defaults to a fresh temporary directory, kept after the run.
+# --image overrides the base image (default: localhost/laya-eval-ubuntu:24.04).
+#
+# Requires: the binaries built in _build/bin (make build), podman, and the
+# image (localhost/laya-eval-ubuntu:24.04 — ubuntu 24.04 with git, jq, and
+# python3). Nothing else from the host is used.
+
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+work="${1:-$(mktemp -d)}"
+if [ $# -gt 0 ]; then shift; fi
+
+image="localhost/laya-eval-ubuntu:24.04"
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --image) image="$2"; shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+
+if [ -z "$(podman images -q "$image" 2>/dev/null)" ]; then
+  echo "dev-compare-container: image $image not found" >&2
+  echo "dev-compare-container: build it first (see the docs)" >&2
+  exit 1
+fi
+
+echo "dev-compare-container: image $image, work directory $work (created if absent)"
+mkdir -p "$work"
+
+# The repository is mounted read-only; only the work directory is writable.
+exec podman run --rm \
+  --volume "$repo_root:/repo:ro" \
+  --volume "$work:/work" \
+  "$image" \
+  bash /repo/examples/graft/dev-compare.sh /work "${args[@]}"

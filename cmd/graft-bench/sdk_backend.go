@@ -88,6 +88,9 @@ func benchUser(agent int) sdk.User {
 	}
 }
 
+// errBranchUsed is returned by Prepare for a branch an earlier run used.
+var errBranchUsed = errors.New("every run needs a fresh --branch")
+
 // Prepare returns the tip of the branch. If the branch does not exist it is
 // created with an empty shared file. Any other error is returned as is, so a
 // transient failure is never mistaken for a missing branch.
@@ -96,9 +99,18 @@ func benchUser(agent int) sdk.User {
 // the files of the changes already, so every change of the new run would fail
 // to commit. Failing here says why, instead of reporting every change failed.
 func (b *SDKBackend) Prepare(ctx context.Context, cfg Config) (string, error) {
-	tip, err := b.repo.ResolveRevision(ctx, cfg.Branch)
+	return ensureBenchBranch(ctx, b.repo, cfg)
+}
+
+// ensureBenchBranch is the one-time setup of a run: the tip of the branch
+// cfg.Branch, or its creation with an initial commit. Every backend uses it,
+// so that a run does the same before the measurement starts no matter which
+// transport it uses. A branch that an earlier run landed on is refused
+// (errBranchUsed).
+func ensureBenchBranch(ctx context.Context, repo *sdk.Repo, cfg Config) (string, error) {
+	tip, err := repo.ResolveRevision(ctx, cfg.Branch)
 	if err == nil {
-		if err := b.checkUnused(ctx, cfg.Branch, tip); err != nil {
+		if err := checkBranchUnused(ctx, repo, cfg.Branch, tip); err != nil {
 			return "", err
 		}
 		return tip, nil
@@ -107,7 +119,7 @@ func (b *SDKBackend) Prepare(ctx context.Context, cfg Config) (string, error) {
 		return "", err
 	}
 
-	res, err := b.repo.CommitFiles(ctx, sdk.CommitOptions{
+	res, err := repo.CommitFiles(ctx, sdk.CommitOptions{
 		Branch:         cfg.Branch,
 		ExpectedOldOID: zeroOID(),
 		Message:        "graft-bench: initial commit",
@@ -124,14 +136,11 @@ func (b *SDKBackend) Prepare(ctx context.Context, cfg Config) (string, error) {
 	return res.CommitID, nil
 }
 
-// errBranchUsed is returned by Prepare for a branch an earlier run used.
-var errBranchUsed = errors.New("every run needs a fresh --branch")
-
-// checkUnused fails with errBranchUsed if the tip of branch holds the
+// checkBranchUnused fails with errBranchUsed if the tip of branch holds the
 // directory of the changes (agentsDir), which only a run of the benchmark
 // writes.
-func (b *SDKBackend) checkUnused(ctx context.Context, branch, tip string) error {
-	_, err := b.repo.ReadFile(ctx, tip, agentsDir)
+func checkBranchUnused(ctx context.Context, repo *sdk.Repo, branch, tip string) error {
+	_, err := repo.ReadFile(ctx, tip, agentsDir)
 	switch {
 	case sdk.IsNotFound(err):
 		return nil
