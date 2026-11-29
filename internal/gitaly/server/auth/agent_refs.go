@@ -103,12 +103,24 @@ var agentRefFields = map[protoreflect.FullName]refFieldKind{
 	"gitaly.CreateReviewRequest.target_branch":  notRef,
 	"gitaly.CreateReviewRequest.title":          notRef,
 
+	"gitaly.CreateScratchRequest.default_branch": isBranchName,
+	"gitaly.CreateScratchRequest.storage":        notRef,
+
+	"gitaly.CreateScratchResponse.default_branch": isRef,
+	"gitaly.CreateScratchResponse.expires_at":     notRef,
+	"gitaly.CreateScratchResponse.owner":          notRef,
+	"gitaly.CreateScratchResponse.relative_path":  notRef,
+
 	"gitaly.DiffStats.old_path": notRef,
 	"gitaly.DiffStats.path":     notRef,
 
 	"gitaly.DiffStatsRequest.left_commit_id":     isRef,
 	"gitaly.DiffStatsRequest.right_commit_id":    isRef,
 	"gitaly.DiffStatsRequest.whitespace_changes": notRef,
+
+	"gitaly.ExportScratchRequest.revision": isRef,
+
+	"gitaly.ExportScratchResponse.data": notRef,
 
 	"gitaly.FindAllBranchesRequest.merged_branches": notRef,
 	"gitaly.FindAllBranchesRequest.merged_only":     notRef,
@@ -343,9 +355,13 @@ var agentRefFields = map[protoreflect.FullName]refFieldKind{
 	"gitaly.ListReviewsRequest.include_closed": notRef,
 	"gitaly.ListReviewsRequest.target_branch":  notRef,
 
+	"gitaly.ListScratchesRequest.storage": notRef,
+
 	"gitaly.ListTagNamesContainingCommitRequest.commit_id": isRef,
 
 	"gitaly.ListTagNamesContainingCommitResponse.tag_names": isRef,
+
+	"gitaly.ObjectFormatResponse.format": notRef,
 
 	"gitaly.OperationBranchUpdate.branch_created": notRef,
 	"gitaly.OperationBranchUpdate.commit_id":      isRef,
@@ -357,6 +373,10 @@ var agentRefFields = map[protoreflect.FullName]refFieldKind{
 
 	"gitaly.PathHistoryRequest.path":     notRef,
 	"gitaly.PathHistoryRequest.revision": isRef,
+
+	"gitaly.RefExistsRequest.ref": isRef,
+
+	"gitaly.RefExistsResponse.value": notRef,
 
 	"gitaly.Repository.git_alternate_object_directories": notRef,
 	"gitaly.Repository.git_object_directory":             notRef,
@@ -397,6 +417,12 @@ var agentRefFields = map[protoreflect.FullName]refFieldKind{
 	"gitaly.ReviewVerdict.commit_id": isRef,
 	"gitaly.ReviewVerdict.current":   notRef,
 	"gitaly.ReviewVerdict.kind":      notRef,
+
+	"gitaly.Scratch.created_at":     notRef,
+	"gitaly.Scratch.default_branch": isRef,
+	"gitaly.Scratch.expires_at":     notRef,
+	"gitaly.Scratch.owner":          notRef,
+	"gitaly.Scratch.relative_path":  notRef,
 
 	"gitaly.SearchCodeRequest.case_sensitive": notRef,
 	"gitaly.SearchCodeRequest.paths":          notRef,

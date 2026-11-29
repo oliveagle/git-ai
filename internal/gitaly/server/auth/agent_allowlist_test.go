@@ -36,6 +36,11 @@ var explicitlyAllowedAgentRPCs = []string{
 	gitalypb.OperationService_UserCommitFiles_FullMethodName,
 	gitalypb.OperationService_UserCreateBranch_FullMethodName,
 	gitalypb.OperationService_UserDeleteBranch_FullMethodName,
+	gitalypb.ScratchService_CreateScratch_FullMethodName,
+	gitalypb.ScratchService_ListScratches_FullMethodName,
+	gitalypb.ScratchService_ExportScratch_FullMethodName,
+	gitalypb.RefService_RefExists_FullMethodName,
+	gitalypb.RepositoryService_ObjectFormat_FullMethodName,
 }
 
 // sdkAndCLIAgentRPCs are the RPCs that the SDK (sdk/), the CLI (cmd/graft),
@@ -64,6 +69,11 @@ var sdkAndCLIAgentRPCs = []string{
 	gitalypb.ReviewService_AddReviewComment_FullMethodName,
 	gitalypb.ReviewService_SubmitReviewVerdict_FullMethodName,
 	gitalypb.ReviewService_CloseReview_FullMethodName,
+	gitalypb.ScratchService_CreateScratch_FullMethodName,
+	gitalypb.ScratchService_ListScratches_FullMethodName,
+	gitalypb.ScratchService_ExportScratch_FullMethodName,
+	gitalypb.RefService_RefExists_FullMethodName,
+	gitalypb.RepositoryService_ObjectFormat_FullMethodName,
 }
 
 // expectedAgentRPC is the expectation for the built-in allowlist: the rules
@@ -463,17 +473,12 @@ var sdkCLIDriftAllowance = map[string]string{}
 // (`graft storage import|state|verify`, sdk/storage.go) runs with the server's shared
 // token (doc/graft/STORAGE.md), so agents are not meant to be allowed its RPCs. So
 // does the creation of a repository (`graft repo create`, sdk/repository.go): agents
-// may never create one, and its exact checks read the object format and whether a
-// reference exists. The scan checks these files separately: every RPC they call must
+// may never create one. The scan checks these files separately: every RPC they call must
 // be agent-allowed or listed here, and each entry must still be called (so an entry
 // cannot go stale).
 var operatorOnlySources = map[string][]string{
 	"sdk/storage.go": {"gitaly.StorageCoreService"},
-	"sdk/repository.go": {
-		"gitaly.RepositoryService/CreateRepository",
-		"gitaly.RepositoryService/ObjectFormat",
-		"gitaly.RefService/RefExists",
-	},
+	"sdk/repository.go": {"gitaly.RepositoryService/CreateRepository"},
 	// The verification checkpoint of a branch is the trust anchor of the branch
 	// management policy: only an operator may move it (`graft green set`,
 	// doc/graft/BRANCHES.md).
@@ -492,6 +497,12 @@ var operatorOnlySources = map[string][]string{
 	// target (graft mirror queue add|remove|register, graft mirror status), so
 	// this file is the one the scan sees.
 	"sdk/mirror_target.go": {"gitaly.MirrorService"},
+	// The publish and promote steps of a scratch are operator actions: an agent
+	// may create a scratch, list it and export it, but uploads the archive to the
+	// artifact store and flips the row to formal only an operator may do
+	// (doc/graft/PLAN17.md). The CLI reaches the same RPCs through sdk/scratch.go.
+	"sdk/scratch.go":       {"gitaly.ScratchService/PublishScratch", "gitaly.ScratchService/PromoteScratch"},
+	"cmd/graft/scratch.go": {"gitaly.ScratchService/PublishScratch", "gitaly.ScratchService/PromoteScratch"},
 }
 
 // operatorScopeCovers reports whether fullMethod is the method, or a method of the
