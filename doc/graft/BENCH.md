@@ -375,16 +375,18 @@ so the comparison stays honest at every scale.
 
 ### The reliability ablation — the retry budget
 
-`--max-attempts 100` makes the classic path converge in the consistency phase:
-phase 1 lands 50/50 and the two final trees are **identical**
-(`0a226738…` in one run). It still pays ~7.4 attempts per landed change
-(max 25, vs 1 for the remote arm) and ~5x the duration of the remote path in
-the consistency phase and ~5.5x in the contention phase. Raising the budget
-does not close the gap: the loss is the consequence of the classic path —
-one full fetch-rebase-push per land, one CAS each — and of the branch being
-contended by every agent, not of a retry budget. The remote path converges in
-one attempt because the server's land lanes batch the concurrent lands of one
-branch into one reference update (see LAND-BATCHING.md).
+`--max-attempts 100` makes the classic path converge in the consistency phase
+— measured 2026-11-29 at the 20 agents x 5 changes defaults: phase 1 lands
+**100/100 both arms with identical final trees** (`07497a32…`, the same tree
+the remote arm lands in every run). It still pays ~12.6 attempts per landed
+change (1,257 attempts total, max 51, vs 1 for the remote arm) and ~14x the
+duration of the remote path (42 s vs 3 s) — and under contention (where the
+planned conflicts fail both arms) both arms land the same 72/100. Raising
+the budget does not close the gap: the loss is the consequence of the classic
+path — one full fetch-rebase-push per land, one CAS each — and of the branch
+being contended by every agent, not of a retry budget. The remote path
+converges in one attempt because the server's land lanes batch the concurrent
+lands of one branch into one reference update (see LAND-BATCHING.md).
 
 The contention phase also lands identical trees in one of the runs above (and
 different trees in one other): which shared change wins the race is timing,
@@ -406,7 +408,7 @@ contract only at conflict-rate 0, where no race exists.
   tier's real win at scale; the reads phase reports both honestly.
 - The classic (local) arm is **slower and lossier**, and its loss is a
   structural property of the path — retries are what it pays. The workflow it
-  models works at low contention; at 50 landings on one branch it loses
+  models works at low contention; at 100 landings on one branch it loses
   changes unless the retry budget is raised, and even then it pays several
   attempts per land.
 - The two workflows land **the same changes** when the race is absent (phase 1,
