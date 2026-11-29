@@ -221,6 +221,12 @@ Git hooks use private.
   A scratch is also never a repository of the observer: the fleet views of
   the observer (the snapshot, the nodes, the counters and the events) count
   formal repositories only, so a scratch is never shown as one.
+  There is also no CI-CD wiring on promotion: `PromoteScratch` takes the
+  mirror policy and nothing else — no pipeline, no trigger, no hook. A
+  promoted scratch is an ordinary formal repository from that point, but the
+  step that would hand it to a CI system is not built. It is a pending
+  decision (which CI, what triggers it, what it runs) — a scratch is
+  published, served and promoted today, but not connected to CI/CD.
 - `graft clone` needs the branch to exist. An empty repository cannot be cloned:
   `graft repo create --initial-commit` gives it a first commit.
 - Durability of written objects assumes a local journaling filesystem, ext4 (in
