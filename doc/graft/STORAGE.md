@@ -189,6 +189,10 @@ reference-transaction hook; the allowlist is
   [PLAN13.md](PLAN13.md)).
 - `SSHService/SSHReceivePack` and `SmartHTTPService/PostReceivePack` (pushes).
 - `ReviewService` writers.
+- `ScratchService/PublishScratch` and `PromoteScratch`: the scratch lifecycle
+  moves no reference — publishing writes an archive to the object store and
+  promoting flips a database row — so the catch-up runs first and the handler
+  runs (PLAN17).
 
 Every other mutator fails with `FailedPrecondition` ("... is not supported in
 authoritative storage mode"). This includes the RPCs that write references
@@ -280,6 +284,42 @@ graft storage verify -address unix:/var/opt/graft/run/gitaly.sock -repo group/pr
 
 `--json` prints one JSON object. `verify` exits with an error when a reference
 diverges or the connectivity check fails.
+
+### Scratch repositories
+
+A **scratch repository** is a repository whose row carries `kind = 'scratch'`,
+`expires_at` and `owner` (PLAN17). It is the temporary repository of the
+storage: a UUID name, a short life, no mirror requirement. The scratch
+lifecycle acts only on `kind = 'scratch'`, so an agent can never turn a formal
+repository into a scratch one — `kind` is written at creation and only
+`PromoteScratch` changes it.
+
+- `ScratchService/CreateScratch` creates the repository (a UUID relative path,
+  the default branch set, reftable backend) and registers it with `kind =
+  'scratch'`, an `expires_at` and the caller's identity, in the same
+  transaction as the first changeset that records its HEAD. The client then
+  makes the initial commit. It is the one repository creation an agent may
+  perform.
+- `ListScratches` lists the live scratch repositories (an archived one is in
+  the archive, not in the listing) and `ExportScratch` streams the tar
+  archive of a revision.
+- `PublishScratch` uploads that archive to the object store under
+  `artifacts/<repository>/<commit>.tar` — the artifact-repository step — and
+  `PromoteScratch` flips the row to `kind = 'formal'`, clears the expiry and
+  the owner, and applies the mirror policy from then on.
+- The sweep (the `graft-scratch-sweep` job, or `graft scratch sweep` by hand)
+  archives the expired scratches through the archive lifecycle: a swept
+  scratch is archived and then purged by the archive lifecycle, never deleted
+  directly, so the archive retention and the tombstone rules hold for it as
+  for any repository.
+
+The object store of the storage core is the artifact store of the deployment:
+`Core.PutArtifact` is the one other writer of the bucket, after
+`Core.UploadPack`, restricted to the `artifacts/` namespace — an artifact
+never sits under a repository's `repos/<id>/` prefix and never parses as a
+pack key, so the reconciliation and garbage collection never consider it
+(PLAN7, RULE 26). The observer serves the published archives over HTTP at the
+key a publish returns.
 
 ### Import
 

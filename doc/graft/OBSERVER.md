@@ -40,6 +40,8 @@ database, a worker host or a model endpoint.
 | `GET /api/mirrors` | The mirror fabric: the plan of the queue, the measured state of the server, the runs |
 | `GET /api/backups` | The verdict of the backup gate, the lag of every repository and the disks |
 | `GET /api/ci` | The telemetry of the CI server: the pipelines, the repositories and the agents |
+| `GET /api/artifacts` | The published artifacts of the object store: their keys and sizes |
+| `GET /artifacts/<repository>/<commit>.tar` | A published artifact, when the service is configured with the object store: the key a `graft scratch publish` returns is a URL of this site (PLAN17) |
 | `POST /api/actions/repo-create` | Registers a repository, with the credentials of the server |
 | `POST /api/actions/land` | Commits a workspace and lands it on a branch |
 | `POST /api/actions/mirror-push` | Publishes a repository to a mirror |
@@ -90,6 +92,7 @@ and a client that was away can catch up.
 | Variable | What it is |
 | --- | --- |
 | `GRAFT_OBSERVER_DATABASE` | The storage core: `postgres://…` or `sqlite://…` |
+| `GRAFT_OBSERVER_BUCKET` | The object store of the storage core, to serve the published artifacts under `/artifacts/` |
 | `GRAFT_OBSERVER_LISTEN` | The address the HTTP server listens on |
 | `GRAFT_OBSERVER_POLL_INTERVAL` | How often the storage core is read; 900 ms by default |
 | `GRAFT_OBSERVER_STATE_DIR` | Where the journal of the events is kept |

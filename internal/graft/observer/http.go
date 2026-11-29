@@ -21,6 +21,8 @@ func (o *Observer) Handler() http.Handler {
 	mux.HandleFunc("/api/events", o.handleEvents)
 	mux.HandleFunc("/api/refresh", o.handleRefresh)
 	mux.HandleFunc("/api/galaxy-names", o.handleGalaxyNames)
+	mux.HandleFunc("/api/artifacts", o.handleArtifactsList)
+	mux.HandleFunc("/artifacts/", o.handleArtifacts)
 	mux.HandleFunc("/api/mirrors", o.handleMirrors)
 	mux.HandleFunc("/api/backups", o.handleBackups)
 	mux.HandleFunc("/api/ci", o.handleCI)

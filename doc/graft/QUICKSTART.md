@@ -201,6 +201,34 @@ curl -s http://127.0.0.1:9236/stats
 `object_hits` grows when a read is served from memory. A second clone of the
 same tip is a typical example.
 
+## 11. Scratch repositories
+
+Most work is not a project: an agent writes a small tool — a few scripts — or
+an HTML report, saves it, and is done. A **scratch repository** is that: a
+temporary repository with a UUID name and a short life (doc/graft/PLAN17.md).
+An agent creates one, works in it like any repository, and exports it when it
+is done; an operator publishes it to the object store or promotes it to a
+formal repository; and the sweep of the job layer archives it once it expires,
+never directly deleting it.
+
+```shell
+# An agent creates a scratch repository and lands a change on it.
+graft scratch create --ttl 24h          # uuid.git, with an initial commit
+graft clone ADDR uuid.git workdir
+# ... write tool.sh ...
+graft commit -C workdir -m "Add tool" --land main
+
+# The operator packages it, publishes it and promotes it.
+graft scratch export uuid.git -o tool.tar
+graft scratch publish uuid.git          # key: artifacts/uuid.git/<commit>.tar
+graft scratch promote uuid.git          # formal: takes the mirror policy
+```
+
+`create`, `list` and `export` are on the agent allowlist; `publish` and
+`promote` are operator actions. The published archive is served by the
+observer at the key it returns, and an expired scratch is archived by
+`graft scratch sweep` (the `graft-scratch-sweep` job).
+
 ## Next steps
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) explains how the pieces interact.

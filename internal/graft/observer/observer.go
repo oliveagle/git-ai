@@ -12,6 +12,9 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" driver
 	_ "github.com/mattn/go-sqlite3"    // registers the "sqlite3" driver
+
+	"github.com/feder-cr/git-ai/internal/graft/corestore"
+	"github.com/feder-cr/git-ai/internal/graft/corestore/blobstore"
 )
 
 // Config is how the observer is told what to read and where to listen.
@@ -19,6 +22,10 @@ type Config struct {
 	// Database is the URL of the storage core: "postgres://…" or
 	// "sqlite:///path.db".
 	Database string
+	// Bucket is the URL of the object store of the storage core. When it is
+	// set, the service serves the published artifacts (scratch export,
+	// PLAN17) over HTTP under /artifacts/.
+	Bucket string
 	// Listen is the address the HTTP server listens on.
 	Listen string
 	// PollInterval is how often the service reads what changed.
@@ -86,8 +93,11 @@ const DefaultPollInterval = 900 * time.Millisecond
 
 // Observer serves the read model of the storage core.
 type Observer struct {
-	cfg       Config
-	db        *sql.DB
+	cfg Config
+	db  *sql.DB
+	// blobs is the object store of the storage core, when the configuration
+	// names one: the service serves the published artifacts from it.
+	blobs     corestore.BlobStore
 	hub       *EventHub
 	collector *collector
 	mirrors   *MirrorIntel
@@ -110,10 +120,18 @@ func New(cfg Config) (*Observer, error) {
 	if err != nil {
 		return nil, err
 	}
+	var blobs corestore.BlobStore
+	if cfg.Bucket != "" {
+		blobs, err = blobstore.Open(context.Background(), cfg.Bucket)
+		if err != nil {
+			return nil, fmt.Errorf("observer: open the object store: %w", err)
+		}
+	}
 	hub := NewEventHub(cfg.StateDir)
 	return &Observer{
 		cfg:       cfg,
 		db:        db,
+		blobs:     blobs,
 		hub:       hub,
 		collector: newCollector(db, hub),
 		mirrors:   NewMirrorIntel(cfg),
@@ -182,7 +200,13 @@ func (o *Observer) pollLoop(ctx context.Context) {
 func (o *Observer) Stop() error {
 	close(o.stop)
 	o.galaxy.Stop()
-	return o.db.Close()
+	err := o.db.Close()
+	if o.blobs != nil {
+		if cerr := o.blobs.Close(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}
+	return err
 }
 
 // Poll reads what changed right now.

@@ -38,6 +38,7 @@ marked "not yet" and are listed in [LIMITATIONS.md](LIMITATIONS.md).
    |                                                                             |
    |  ObjectService      ChangesetService    DerivedDataService   OperationService|
    |  GetObjects         ListChangesets      Blame                UserLand        |
+   |  ScratchService: CreateScratch, List, Export (agents); Publish, Promote (operators) |
    |  GetTree            WatchChangesets     PathHistory          (and all others)|
    |        |                  |                   |                    |         |
    |        v                  v                   v                    v         |
@@ -55,7 +56,12 @@ marked "not yet" and are listed in [LIMITATIONS.md](LIMITATIONS.md).
 
 Every repository stays a normal Git repository. Anything that speaks upstream
 Gitaly RPCs keeps working. Graft adds RPCs, and it changes how access checks are
-answered when GitLab is absent.
+answered when GitLab is absent. One of those RPCs is the scratch lifecycle
+(doc/graft/PLAN17.md): a temporary repository with a UUID name and a short
+life, which an agent creates and works in like any repository, and which an
+operator exports, publishes to the object store or promotes to a formal
+repository; the sweep of the job layer archives an expired one through the
+archive lifecycle.
 
 ## Mapping of Scion ideas to Graft
 

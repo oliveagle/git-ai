@@ -38,6 +38,7 @@ const (
 type options struct {
 	listen       string
 	database     string
+	bucket       string
 	pollInterval time.Duration
 	stateDir     string
 	graftAddress string
@@ -92,6 +93,7 @@ func parseOptions(args []string) (*options, error) {
 	var opts options
 	fs.StringVar(&opts.listen, "listen", envOr("GRAFT_OBSERVER_LISTEN", defaultListen), "address to serve on, e.g. 127.0.0.1:8790")
 	fs.StringVar(&opts.database, "database", os.Getenv("GRAFT_OBSERVER_DATABASE"), "URL of the storage core, e.g. postgres://gitai@127.0.0.1:15432/gitai")
+	fs.StringVar(&opts.bucket, "bucket", os.Getenv("GRAFT_OBSERVER_BUCKET"), "URL of the object store, to serve the published artifacts under /artifacts/")
 	fs.DurationVar(&opts.pollInterval, "poll-interval", envDuration("GRAFT_OBSERVER_POLL_INTERVAL", observer.DefaultPollInterval), "how often the storage core is read")
 	fs.StringVar(&opts.stateDir, "state-dir", os.Getenv("GRAFT_OBSERVER_STATE_DIR"), "directory of the journal of the events")
 	fs.StringVar(&opts.graftAddress, "graft-address", os.Getenv("GRAFT_OBSERVER_ADDRESS"), "address of the graft server, shown as the origin of the writes")
@@ -214,6 +216,7 @@ func run(args []string) error {
 
 	service, err := observer.New(observer.Config{
 		Database:     opts.database,
+		Bucket:       opts.bucket,
 		Listen:       opts.listen,
 		PollInterval: opts.pollInterval,
 		StateDir:     opts.stateDir,

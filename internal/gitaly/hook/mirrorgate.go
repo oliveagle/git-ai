@@ -28,6 +28,9 @@ type MirrorGateState struct {
 	// Targets are the mirror targets of the repository, with the state of
 	// their last publication and how far they are behind the commit.
 	Targets []mirrorgate.Target
+	// Scratch tells that the repository is a scratch repository: the mirror
+	// policy does not apply to it (doc/graft/PLAN17.md).
+	Scratch bool
 }
 
 // MirrorGateSource gives the mirror gate the state of the mirrors of a
@@ -86,6 +89,20 @@ func (s *mirrorGateSource) MirrorState(ctx context.Context, repo *gitalypb.Repos
 	if err != nil {
 		return MirrorGateState{}, err
 	}
+
+	state := MirrorGateState{}
+	if s.core != nil {
+		record, err := s.core.Meta.GetRepository(ctx, corestore.KeyOf(repo))
+		switch {
+		case err == nil:
+			state.Scratch = record.Kind == "scratch"
+		case errors.Is(err, corestore.ErrRepositoryNotFound):
+			// A repository the storage core does not track is not a scratch
+			// one; the mirror policy decides it as usual.
+		default:
+			return MirrorGateState{}, fmt.Errorf("reading the repository %q: %w", repo.GetRelativePath(), err)
+		}
+	}
 	syncs, err := store.ListSyncs(ctx, key)
 	if err != nil {
 		return MirrorGateState{}, err
@@ -108,7 +125,7 @@ func (s *mirrorGateSource) MirrorState(ctx context.Context, repo *gitalypb.Repos
 		}
 	}
 
-	state := MirrorGateState{Targets: make([]mirrorgate.Target, 0, len(targets))}
+	state.Targets = make([]mirrorgate.Target, 0, len(targets))
 	for _, target := range targets {
 		decided := mirrorgate.Target{
 			Name:     target.Name,
@@ -271,6 +288,7 @@ func (m *GitLabHookManager) enforceMirrorGate(ctx context.Context, payload gitcm
 			Policy:     policy,
 			Repository: repository,
 			Branch:     branch,
+			Scratch:    state.Scratch,
 			Targets:    state.Targets,
 		})
 

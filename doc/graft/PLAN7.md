@@ -1574,8 +1574,10 @@ list). It runs in the background maintenance before `CollectRemoved` (with `gc =
   at least W ago. It keeps the newest such mark and those after it.
 * *Proof that a creation in flight is never collected.* Invariant U: an object
   under `repos/<id>/` is written only by `Core.UploadPack(record, readAt, …)`,
-  whose record is a read that found the row of `id` (RULE 26: the only uploader;
-  `Blobs.Put` has no other caller outside tests); so a creation
+  whose record is a read that found the row of `id` (RULE 26: the only writer
+  of a pack; `Blobs.Put` has no other caller outside core.go, and the one
+  other writer, `Core.PutArtifact`, is restricted to the `artifacts/`
+  namespace, so it can never sit under a repository's prefix); so a creation
   writes nothing before its row commits, and its prefix is empty: the
   reconciliation, which tombstones only a prefix with objects, leaves it alone.
   Two more barriers, for a writer that would break U: (1) an ID younger than W
@@ -2348,13 +2350,18 @@ path: the voter is m3's; the land paths call it unchanged.
     review is recorded; in authoritative mode the database requires them for a
     review write and refuses to delete one an open review uses, both under the
     repository row lock.
-26. **One upload path**: every production upload goes through `Core.UploadPack`, and
-    every row that references an upload is committed under its `CommitContext`.
+26. **One upload path**: every production upload of a pack goes through
+    `Core.UploadPack`, and every row that references an upload is committed
+    under its `CommitContext`. The one other writer of the bucket is
+    `Core.PutArtifact`, for published artifacts (scratch export, PLAN17): it is
+    restricted to the `artifacts/` namespace, so an artifact never sits under a
+    repository's `repos/<id>/` prefix and never parses as a pack key, and the
+    reconciliation and garbage collection never consider it.
     Enforced by `TestUploadPackIsTheOnlyUploader` (`internal/graft/corestore`):
     the module's non-test packages that depend on corestore are type-checked
     (`go list -export` and `go/types`, no new dependency), and the calls of
     `Put` on a value whose static type implements `corestore.BlobStore`,
-    whatever its name, must be exactly one, in `Core.UploadPack`. It is
+    whatever its name, must be exactly these two, both in `core.go`. It is
     invariant U of the reconciliation ("Removed repositories").
 27. **Local references are a cache of the database**: in authoritative mode a local
     reference write without fsync happens only after its repository has a durable
