@@ -310,7 +310,8 @@ direct_median=$(json_median_ms "$direct_json")
 echo "  cache tier:    median ${cache_median}ms ($(jq -r '.objects' "$cache_json") objects, $(jq -r '.bytes' "$cache_json") bytes)"
 echo "  direct Gitaly: median ${direct_median}ms ($(jq -r '.objects' "$direct_json") objects, $(jq -r '.bytes' "$direct_json") bytes)"
 if [ "$cache_median" -gt 0 ] && [ "$direct_median" -gt 0 ]; then
-  echo "  warm-cache speedup: $(( direct_median / cache_median ))x"
+  ratio=$(jq -cn --argjson d "$direct_median" --argjson c "$cache_median" '(($d / $c) * 100 | floor) / 100')
+  echo "  warm-cache speedup: ${ratio}x"
 fi
 
 log "  cache /stats after the warm and timed passes (the tier's own accounting)"

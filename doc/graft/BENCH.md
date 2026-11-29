@@ -435,6 +435,15 @@ the same as the record: the remote path is lossless and fast, the classic
 path pays for its lands in retries, and the cache tier serves the
 development read.
 
+The same shape re-run after the speedup-print fix (seed 7, 10 agents x 5
+changes, identical isolation) lands 48/50 locally (2 failed) and 50/50
+remotely — the same variance band the host record showed (1 failed locally).
+Phase 2 lands 40/50 locally and 40/50 remotely with identical accounting, and
+phase 3 shows 2.5x (2 ms vs 5 ms) with the same `object_hits 205`,
+`tree_hits 5`, `hit_rate 0.833`. The conclusion is unchanged: the classic arm
+loses 0-2 changes in the consistency phase at this scale, never the remote
+arm, and the tier serves the read at 1.5-5x at every scale and seed.
+
 The tiers hold the same steady-state accounting at every scale: the listing
 is served from memory on every timed pass (tree_hits 5 at 20 agents, tree_hits 5
 at 10 agents), the object reads hit the in-memory LRU on every timed pass
@@ -458,9 +467,9 @@ default retry budget.
   53.44 s vs 5.73 s (9.3x), lands/min 142.6 vs 1623.7 (11.4x), latency p50
   3.79 s vs 0.51 s, p95 10.29 s vs 0.89 s.
 - Phase 3 (reads): 156 objects, 2,768 bytes — the tier served the read at a
-  median of 4 ms against 7 ms direct Gitaly (1.75x; the script's integer
-  division prints 1x, which is the honest floor of a wide spread at this
-  scale), and its accounting shows `object_hits 780`, `tree_hits 5`,
+  median of 4 ms against 7 ms direct Gitaly (1.75x; the recorded run printed "1x"
+  because the script printed integer division — fixed so the ratio prints with
+  two decimals), and its accounting shows `object_hits 780`, `tree_hits 5`,
   `object_misses 156` (one cold pass), `hit_rate 0.833`.
 
 Two honest readings of the bigger scale: the consistency loss of the classic
