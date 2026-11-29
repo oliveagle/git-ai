@@ -174,3 +174,85 @@ func TestScratchSweepArchivesTheExpired(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, state.Archived, "the swept scratch is archived, not deleted")
 }
+
+// TestScratchWithTwoAgents runs a scratch with two agents on it (doc/graft/PLAN17.md):
+// the owner creates the scratch, a first agent lands its first change on it,
+// the owner — the second agent — lands its own change on top. The scratch
+// is a temporary workspace, not a repository with a single owner: an agent
+// does not need to have created it to work on it.
+func TestScratchWithTwoAgents(t *testing.T) {
+	t.Parallel()
+
+	n := newRealNodeWithWorkers(t, 2)
+	n.start(t)
+	bin := buildGraftCLI(t)
+
+	baseWith := func(i int) []string {
+		return append(os.Environ(),
+			"GRAFT_ADDRESS="+n.clientCfg.SocketPath,
+			"GRAFT_STORAGE="+n.cfg.Storages[0].Name,
+			"GRAFT_USER="+workerName(i),
+			"GRAFT_AUTHOR="+workerName(i)+" <"+workerName(i)+"@example.com>",
+			"GRAFT_AGENT_KEY="+n.tokens[workerName(i)],
+		)
+	}
+	agent0 := baseWith(0)
+	agent1 := baseWith(1)
+
+	// The owner creates the scratch.
+	createOut := runGraft(t, bin, agent1, "scratch", "create", "--ttl", "1h", "--json")
+	var created struct {
+		Scratch       string `json:"scratch"`
+		DefaultBranch string `json:"default_branch"`
+		InitialCommit string `json:"initial_commit"`
+		Owner         string `json:"owner"`
+		ExpiresAt     string `json:"expires_at"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(createOut), &created))
+	require.NotEmpty(t, created.Scratch)
+	require.Equal(t, "main", created.DefaultBranch)
+	require.Equal(t, workerName(1), created.Owner, "the caller's identity is recorded")
+	rel := created.Scratch
+
+	// The first agent lands a change on the scratch.
+	dir0 := filepath.Join(t.TempDir(), "scratch-0")
+	runGraft(t, bin, agent0, "clone", n.clientCfg.SocketPath, rel, dir0, "--branch", "main")
+	require.NoError(t, os.WriteFile(filepath.Join(dir0, "tool.sh"), []byte("#!/bin/sh\necho hi\n"), 0o755))
+	runGraft(t, bin, agent0, "commit", "-C", dir0, "-m", "Add tool", "--land", "main")
+
+	landed0, err := n.agentFor(t, rel, 0).ResolveRevision(n.ctx, "main")
+	require.NoError(t, err)
+	require.NotEqual(t, created.InitialCommit, landed0)
+
+	// The owner — the second agent — lands its own change on top. It clones
+	// after the first land, so the change it lands is on top of the first.
+	dir1 := filepath.Join(t.TempDir(), "scratch-1")
+	runGraft(t, bin, agent1, "clone", n.clientCfg.SocketPath, rel, dir1, "--branch", "main")
+	require.NoError(t, os.WriteFile(filepath.Join(dir1, "notes.md"), []byte("# notes\n\nlanded by the owner\n"), 0o644))
+	runGraft(t, bin, agent1, "commit", "-C", dir1, "-m", "Add notes", "--land", "main")
+
+	landed1, err := n.agentFor(t, rel, 1).ResolveRevision(n.ctx, "main")
+	require.NoError(t, err)
+	require.NotEqual(t, landed0, landed1, "the second agent landed a change on the scratch")
+
+	// The export of the scratch carries both changes.
+	tarPath := filepath.Join(t.TempDir(), "tool.tar")
+	operator := append(os.Environ(),
+		"GRAFT_ADDRESS="+n.clientCfg.SocketPath,
+		"GRAFT_STORAGE="+n.cfg.Storages[0].Name,
+		"GRAFT_USER="+workerName(1),
+		"GRAFT_AUTHOR="+workerName(1)+" <"+workerName(1)+"@example.com>",
+		"GRAFT_TOKEN="+sharedTestToken,
+	)
+	runGraft(t, bin, operator, "scratch", "export", rel, "-o", tarPath)
+	assertTarContains(t, tarPath, "tool.sh", "notes.md")
+
+	// The scratch is still listed, still owned by the creator — the second
+	// agent's land did not take it out of the scratch lifecycle.
+	listOut := runGraft(t, bin, operator, "scratch", "list", "--json")
+	require.Contains(t, listOut, rel)
+	require.Contains(t, listOut, workerName(1))
+
+	// And the server serves the branch with the second landing.
+	n.requireServed(t, rel, map[string]string{"main": landed1})
+}

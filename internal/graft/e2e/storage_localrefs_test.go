@@ -60,9 +60,14 @@ type realNode struct {
 }
 
 func newRealNode(t *testing.T, configure ...func(*config.GraftStorage)) *realNode {
+	return newRealNodeWithWorkers(t, 1, configure...)
+}
+
+// newRealNodeWithWorkers starts a node with the given number of worker agents.
+func newRealNodeWithWorkers(t *testing.T, workers int, configure ...func(*config.GraftStorage)) *realNode {
 	t.Helper()
 
-	graft, tokens := workerGraft(t, 1)
+	graft, tokens := workerGraft(t, workers)
 	cfg := testcfg.Build(t)
 	cfg.Auth.Token = sharedTestToken
 	cfg.Graft = unbatched(graft)
@@ -259,11 +264,17 @@ func (n *realNode) repoPath(relPath string) string {
 	return filepath.Join(n.storagePath(), relPath)
 }
 
-// agent returns a handle whose requests carry the worker's token.
+// agent returns a handle whose requests carry the first worker's token.
 func (n *realNode) agent(t *testing.T, relPath string) *sdk.Repo {
+	return n.agentFor(t, relPath, 0)
+}
+
+// agentFor returns a handle whose requests carry the worker of the given
+// index's token.
+func (n *realNode) agentFor(t *testing.T, relPath string, worker int) *sdk.Repo {
 	t.Helper()
 
-	conn, err := sdk.Dial(n.ctx, n.clientCfg.SocketPath, sdk.WithStorage(n.cfg.Storages[0].Name), sdk.WithAgentKey(n.tokens[workerName(0)]))
+	conn, err := sdk.Dial(n.ctx, n.clientCfg.SocketPath, sdk.WithStorage(n.cfg.Storages[0].Name), sdk.WithAgentKey(n.tokens[workerName(worker)]))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	return conn.Repo(relPath)
