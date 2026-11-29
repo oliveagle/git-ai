@@ -48,8 +48,14 @@ echo "dev-compare-container: image $image, work directory $work (created if abse
 mkdir -p "$work"
 
 # The repository is mounted read-only; only the work directory is writable.
-exec podman run --rm \
+run_exit=0
+podman run --rm \
   --volume "$repo_root:/repo:ro" \
   --volume "$work:/work" \
   "$image" \
-  bash /repo/examples/graft/dev-compare.sh /work "${args[@]}"
+  bash /repo/examples/graft/dev-compare.sh /work "${args[@]}" || run_exit=$?
+
+# The work directory printed by the runner is the container mount; the host
+# path is the real one.
+echo "dev-compare-container: host work directory: $work (the container printed /work)"
+exit $run_exit

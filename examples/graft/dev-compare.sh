@@ -21,7 +21,7 @@
 # the arms are fresh branches of the same repository; the runs happen
 # sequentially.
 #
-# The script runs in two phases:
+# The script runs in three phases:
 #
 #   Phase 1 (consistency, conflict-rate 0): both arms must land every change
 #   and the final trees must be identical. This is the contract a development
@@ -32,6 +32,12 @@
 #   Phase 2 (contention, the configured conflict rate): the same workload with
 #   shared changes. Conflicts are expected; the totals of the landing outcomes
 #   are what is compared.
+#   Phase 3 (reads, the cache tier): the same development read — one recursive
+#   tree listing and one fetch of every blob of the landed contention branch —
+#   through the graft-cache tier and through direct Gitaly, timed, with the
+#   cache's /stats hit ratio printed. This is what "full remote-cache
+#   development, no clone" actually pays: nothing is cloned, and the tier
+#   that fronts the reads is what the comparison measures.
 #
 # Usage: examples/graft/dev-compare.sh [WORKDIR] [--agents N] [--changes N]
 #                                      [--conflict-rate F] [--mode M] [--seed N] [--max-attempts N]
@@ -40,7 +46,7 @@
 # in both arms (the server default is 20; pass 0 for the server default).
 #
 # Requires: the binaries from _build/bin (make build, or the local binaries from
-# this checkout), git, jq, and bash. The work directory must not contain
+# this checkout), git, jq, curl and bash. The work directory must not contain
 # spaces (the SSH transport does not quote paths). Nothing is written outside
 # the work directory; the processes are torn down on exit.
 
@@ -78,6 +84,12 @@ for binary in gitaly gitaly-ssh gitaly-hooks graft graft-cache graft-bench; do
   if [ ! -x "$repo_root/_build/bin/$binary" ]; then
     echo "dev-compare: binary missing or not executable: $repo_root/_build/bin/$binary" >&2
     echo "dev-compare: run 'make build' in $repo_root first" >&2
+    exit 1
+  fi
+done
+for tool in git jq curl; do
+  if ! command -v $tool >/dev/null 2>&1; then
+    echo "dev-compare: required tool not found: $tool" >&2
     exit 1
   fi
 done
@@ -136,12 +148,14 @@ gitaly_pid=$!
 wait_for_socket "$work/run/gitaly.sock"
 
 log "Starting the graft-cache daemon tier"
+cache_metrics_port=$(( 49200 + RANDOM % 1000 ))
 "$work/bin/graft-cache" \
   --listen "unix:$work/run/cache.sock" \
   --upstream "unix:$work/run/gitaly.sock" \
   --tier daemon \
   --max-bytes 268435456 \
-  --token "$shared_token" >"$work/cache.log" 2>&1 &
+  --token "$shared_token" \
+  --metrics-addr "127.0.0.1:$cache_metrics_port" >"$work/cache.log" 2>&1 &
 cache_pid=$!
 wait_for_socket "$work/run/cache.sock"
 
@@ -249,39 +263,53 @@ run_phase "1 (consistency, conflict-rate 0)" 0 "$phase1_slug"
 
 run_phase "2 (contention, conflict-rate $conflict_rate)" "$conflict_rate" contention
 
-log "Phase 3 (reads, the cache tier): clone each contention-phase branch through direct Gitaly and through the cache tier, timed"
-reads() {
-  local address="$1" branch="$2" slug="$3"
-  local dir="$work/read-$slug"
-  rm -rf "$dir"
-  local payload
-  payload="{\"repository\":{\"storageName\":\"default\",\"relativePath\":\"$relpath\",\"glRepository\":\"graft:default/$relpath\"}}"
-  local start end ms
-  start=$(date +%s%N)
-  GITALY_ADDRESS="$address" \
-    GITALY_PAYLOAD="$payload" \
-    GIT_SSH_COMMAND="$work/bin/gitaly-ssh upload-pack" \
-    GITALY_TOKEN="$shared_token" \
-    git clone --quiet --branch "$branch" git@localhost:graft/push.git "$dir"
-  end=$(date +%s%N)
-  ms=$(( (end - start) / 1000000 ))
-  echo "$ms"
+log "Phase 3 (reads, the cache tier): the development read — one recursive tree listing and one fetch of every blob — through the cache tier and through direct Gitaly, timed"
+
+reads_arm() {
+  local address="$1" branch="$2" iterations="$3" json_out="$4"
+  "$work/bin/graft-bench" reads \
+    --address "$address" \
+    --token "$shared_token" \
+    --repo demo.git --branch "$branch" \
+    --iterations "$iterations" --format json > "$json_out"
 }
 
-# Warm the cache with both branches first (throwaway clone), so both timed
-# cache reads are warm — the steady state of a cache tier serving a
-# development workflow, which is what this phase measures.
-for arm in local remote; do
-  branch="bench-$arm-contention"
-  reads "unix:$work/run/cache.sock" "$branch" "warm-$arm" >/dev/null
-done
+json_median_ms() { jq -r '(.median_duration / 1000000) | floor' "$1"; }
 
-for arm in local remote; do
-  branch="bench-$arm-contention"
-  direct_ms=$(reads "unix:$work/run/gitaly.sock" "$branch" "$arm-direct")
-  cache_ms=$(reads "unix:$work/run/cache.sock" "$branch" "$arm-cache")
-  printf '  %-6s branch via direct Gitaly: %6s ms   via the cache tier: %6s ms\n' "$arm" "$direct_ms" "$cache_ms"
+branch_reads="bench-remote-contention"
+warm_json="$work/read-warm.json"
+cache_json="$work/read-cache.json"
+direct_json="$work/read-direct.json"
+
+# Warm the cache first: nothing is cached yet, so the first pass pays the
+# round trip. The steady state of the tier is what this phase then measures.
+reads_arm "unix:$work/run/cache.sock" "$branch_reads" 1 "$warm_json"
+
+log "  warm and timed: the cache tier (steady state)"
+reads_arm "unix:$work/run/cache.sock" "$branch_reads" 5 "$cache_json"
+
+log "  timed: direct Gitaly (the baseline the tier has to beat)"
+reads_arm "unix:$work/run/gitaly.sock" "$branch_reads" 5 "$direct_json"
+
+cache_median=$(json_median_ms "$cache_json")
+direct_median=$(json_median_ms "$direct_json")
+echo "  cache tier:    median ${cache_median}ms ($(jq -r '.objects' "$cache_json") objects, $(jq -r '.bytes' "$cache_json") bytes)"
+echo "  direct Gitaly: median ${direct_median}ms ($(jq -r '.objects' "$direct_json") objects, $(jq -r '.bytes' "$direct_json") bytes)"
+if [ "$cache_median" -gt 0 ] && [ "$direct_median" -gt 0 ]; then
+  echo "  warm-cache speedup: $(( direct_median / cache_median ))x"
+fi
+
+log "  cache /stats after the warm and timed passes (the tier's own accounting)"
+stats=""
+for _ in $(seq 50); do
+  stats=$(curl -sfS -m 1 "http://127.0.0.1:$cache_metrics_port/stats" 2>/dev/null) && break
+  sleep 0.1
 done
+if [ -n "$stats" ]; then
+  echo "$stats" | jq -r '"    hit_rate: \(.hit_rate)\n    object_hits: \(.object_hits)\n    object_misses: \(.object_misses)\n    disk_hits: \(.disk_hits)\n    tree_hits: \(.tree_hits)\n    tree_misses: \(.tree_misses)"'
+else
+  echo "  (stats unreachable — the metrics server may not have bound)" >&2
+fi
 
 log "Side-by-side comparison (contention phase)"
 "$work/bin/graft-bench" compare --format markdown \

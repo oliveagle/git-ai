@@ -23,6 +23,13 @@
 // (--md-out). Saved JSON results are compared side by side with:
 //
 //	graft-bench compare --format markdown land.json land-batch.json
+//
+// The reads subcommand measures one development read — one recursive tree
+// listing and one fetch of every blob of a branch — against a Gitaly directly
+// or against a graft-cache tier that fronts it, so a remote development
+// workflow can be compared against the classic one:
+//
+//	graft-bench reads --address unix:/run/cache.sock --repo demo.git --branch bench --iterations 10
 package main
 
 import (
@@ -75,6 +82,9 @@ func main() {
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "compare" {
 		return runCompare(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "reads" {
+		return runReads(ctx, args[1:], stdout, stderr)
 	}
 
 	opts, err := parseOptions(args, stderr)

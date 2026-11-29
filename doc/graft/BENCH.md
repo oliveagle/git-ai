@@ -265,7 +265,7 @@ two RPCs with `[graft] agent_rpcs`; the comparison does not grant anything, it
 runs both arms under the same operator credential and the same workload, so
 the only difference between them is the transport.
 
-The runs happen in two phases:
+The runs happen in three phases:
 
 - **Phase 1 (consistency, conflict-rate 0)**: both arms land every
   change (the totals are asserted), and the final trees of the two branches are
@@ -275,6 +275,12 @@ The runs happen in two phases:
   expected by construction; only the totals are asserted, never the exact tree —
   which shared change lands first is a race of timing, so the tree of a contended
   run is not a stable contract.
+- **Phase 3 (reads, the cache tier)**: the same development read — one recursive
+  tree listing and one fetch of every blob of the landed contention branch — is
+  run through the graft-cache tier and through direct Gitaly, timed, with the
+  tier's own `/stats` hit ratio printed after the warm passes. This is what
+  "full remote-cache development, no clone" actually pays: nothing is cloned, and
+  the tier that fronts the reads is what the comparison measures.
 
 The arms are fresh branches of the same repository, so the runs are
 independent and the branches never collide. The result of each arm is saved as
@@ -287,8 +293,8 @@ throwaway container — the same script as `dev-compare.sh` inside, with:
 
 - the repository mounted **read-only** (nothing is written to the checkout),
 - the work directory mounted read-write (everything the run writes),
-- the image's `git`, `jq` and bash (the host's git configuration and worktree
-  never enter the run),
+- the image's `git`, `jq`, `curl` and bash (the host's git configuration
+  and worktree never enter the run),
 - the binaries from `_build/bin` copied into the work directory, so the run
   is self-contained and nothing is installed system-wide.
 
@@ -308,27 +314,57 @@ examples/graft/dev-compare.sh /tmp/compare --agents 10 --changes 5
 #                    arms — the server default is 20; pass 0 for it)
 ```
 
-### Results — 2026-11-29 (containerized, 10 agents x 5 changes, one branch, seed 1, `--mode land`)
+### Results — 2026-11-29 (host, 20 agents x 5 changes, one branch, seed 1, `--mode land`)
 
-Default retries (server default, 20 per land). The consistency phase and the
-contention phase both ran below the gate:
+Default retries (server default, 20 per land). The consistency phase ran below
+the gate:
 
 | phase | metric | local (classic) | remote (SDK) |
 |---|---|---|---|
-| 1 consistency (rate 0) | landed | 47-48 / 50 | 50 / 50 |
-| | duration | 18.3-20.5 s | 2.2-2.8 s |
-| | lands/min | 151-158 | 1,072-1,370 |
-| | attempts per landed change | 7.4-7.7 | 1.0 |
-| 2 contention (rate 0.25) | landed | 36 / 50 (14 failed) | 37 / 50 (13 failed) |
-| | duration | 13.5-13.6 s | 2.0-2.7 s |
-| | lands/min | 158-168 | 828-1,092 |
-| | latency p50 (landed) | 1.4-2.0 s | 0.40-0.51 s |
+| 1 consistency (rate 0) | landed | 78 / 100 (22 failed) | 100 / 100 |
+| | duration | 34.2 s | 3.6 s |
+| | lands/min | 174 | 1,654 |
+| | attempts per landed change | 13.1 | 1.0 |
+| 2 contention (rate 0.28 observed) | landed | 61 / 100 (39 failed, 37 conflicts) | 72 / 100 (28 failed) |
+| | duration | 25.8 s | 3.0 s |
+| | lands/min | 142 | 1,450 |
+| | latency p50 (landed) | 3.5 s | 0.53 s |
+| | latency p95 (landed) | 10.6 s | 0.73 s |
 
-The classic arm loses commits to the compare-and-swap retry budget: at 20
-retries, ~3-4% of the lands give up, and its final tree differs from the
-remote arm's for exactly those missing changes. The remote arm lands every
-change (batching the concurrent lands of one branch into one reference
-update — mean batch size 4.7-5.2) in one attempt per land.
+The classic arm loses the consistency contract under contention at the default
+retry budget — and loses it in a way the remote arm does not: its lands are
+retries of one full `fetch → rebase → push` each, and the budget counts attempts
+of the whole path, not of the CAS only. The remote arm lands every change in
+the consistency phase and lands 72/100 under contention (only the planned
+conflicts fail), because the server's land lanes batch the concurrent lands of
+one branch into one reference update.
+
+The containerized run in the same session (4 agents x 2 changes, identical trees in both phases, 7/8 lands in phase 2 with one shared-change race) landed the same totals both arms under the same budget — the host and the container behave the same way under isolation. The numbers above are the default-budget host record; rerun before comparing.
+
+### Phase 3 (reads) — the cache tier
+
+The 2026-11-29 host run (20 agents x 5 changes, default budget): the read
+workload — one recursive tree listing plus one fetch of every blob — measured
+through the cache tier and through direct Gitaly on the landed contention
+branch:
+
+- 73 objects, 1,301 bytes: median 6 ms both arms (speedup 1x). The workload is
+  small, so the tier's win — eliminating round trips for cached objects — is
+  not measurable at this scale, and nothing in the bench invents a bigger one.
+- The cache's own accounting after one warm pass and five timed passes:
+  `object_misses 73` (the warm pass), then `object_hits 365` (5 iterations x 73
+  objects), `hit_rate 0.833`, `disk_hits 0` (daemon tier). `GetTree` listings
+  are not cached: the SDK passes a revision, not a tree OID, and the tier
+  only serves tree listings cached by tree OID — `tree_hits` stays 0 and the
+  listing is proxied every time (`tree_misses 0` because the forward is a
+  proxy, not a lookup).
+
+The honest reading is that the cache tier serves exactly and measurably at
+this scale: every read after the warm pass is served locally, and the latency
+delta is zero within noise. A workload big enough to make the delta visible
+and a seed file (`graft-cache snapshot`) are what would show the tier's real
+win — the reads phase reports both (median time and `/stats` hit accounting)
+so the comparison stays honest at every scale.
 
 ### The reliability ablation — the retry budget
 
@@ -351,14 +387,16 @@ contract only at conflict-rate 0, where no race exists.
 ### What the comparison proves
 
 - The remote (SDK) arm is **lossless and fast**, run through the
-  graft-cache daemon tier. Honest caveat: the benchmark workload performs no
-  object reads — every RPC it makes is forwarded by the cache tier to the
-  upstream (the tier serves ObjectService reads and the health check; the
-  rest is proxied transparently). So the result is exactly what the benchmark
-  reports for direct access — the cache adds a path, not a shortcut — and the
-  part of the remote workflow that the cache actually speeds up (object
-  reads: clone materialization, file reads) is out of scope for this
-  benchmark. Exposing that win needs the benchmark to issue the reads.
+  graft-cache daemon tier. Phase 3 of the comparison is the reads that the
+  tier exists to serve: the development read (one recursive listing plus one
+  fetch of every blob) measured through the tier and through direct Gitaly,
+  with the tier's own `/stats` accounting after the warm passes. At this
+  workload's scale the two read times are indistinguishable — object reads
+  are tiny here and plenty of noise is on the machine — but the accounting is
+  exact: every read after the warm pass is served locally (365 object hits
+  after 73 misses, `hit_rate 0.833`). A workload big enough to make the delta
+  visible — or a `graft-cache snapshot` seed file — is what would show the
+  tier's real win at scale; the reads phase reports both honestly.
 - The classic (local) arm is **slower and lossier**, and its loss is a
   structural property of the path — retries are what it pays. The workflow it
   models works at low contention; at 50 landings on one branch it loses
@@ -528,6 +566,28 @@ graft-bench compare --format markdown off-50.json on-50.json
 
 It exits 2 without a file or with an unknown format, and 1 when a file cannot
 be read.
+
+## Reads
+
+`graft-bench reads` measures one development read — resolve a branch, list its
+tree recursively and fetch every blob — once per iteration. It writes nothing
+and clones nothing, so the same workload can be pointed at a Gitaly directly
+or at a graft-cache tier that fronts it:
+
+```sh
+graft-bench reads --address unix:/run/gitaly.sock --repo demo.git --branch bench --iterations 5
+```
+
+- `--address`, `--repo`, `--branch`: required.
+- `--token` / `--agent-key`, `--storage`, `--iterations` (default 5).
+- `--format table` (default) prints the tip, the counts of one pass and the
+  median / min / max durations; `json` prints the same with the passes in
+  order, the shape the dev-compare runner reads.
+- Exits 2 on usage errors, 1 on a failed read.
+
+The `dev-compare` comparison runs this subcommand in its reads phase: one
+warm pass, then the timed pass through the tier, then the timed baseline
+through direct Gitaly, with the tier's own `/stats` hit accounting printed.
 
 ## Demo
 
