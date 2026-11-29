@@ -76,6 +76,18 @@ type InitialState struct {
 	// Reviews are imported reviews, keeping their IDs (decimal strings). The
 	// next review ID is one more than the largest imported one.
 	Reviews []*gitalypb.Review
+	// Kind is "formal" (the default) or "scratch": a repository created as a
+	// scratch repository is born with kind "scratch" and an expiry, in the
+	// same transaction as the first changeset (doc/graft/PLAN17.md). A
+	// repository is never created formal and converted: only PromoteScratch
+	// changes the kind, from scratch to formal.
+	Kind string
+	// ScratchOwner is the identity that created the scratch repository. It is
+	// recorded with a scratch repository, and cleared by PromoteScratch.
+	ScratchOwner string
+	// ScratchTTL is how long a scratch repository lives, from its creation, on
+	// the database clock. Zero takes the server's default.
+	ScratchTTL time.Duration
 }
 
 // CheckpointInput is the state MetaStore.CreateCheckpoint records.
@@ -165,6 +177,20 @@ type MetaStore interface {
 	// complete (head sequence > 0) and that are not archived, ascending by ID;
 	// every storage's when storage is empty.
 	ListRepositories(ctx context.Context, storage string) ([]Repository, error)
+
+	// ListScratches returns the scratch repositories of the storage (of every
+	// storage when it is empty), ascending by ID: the temporary repositories
+	// with a UUID name and an expiry (doc/graft/PLAN17.md).
+	ListScratches(ctx context.Context, storage string) ([]Repository, error)
+	// PromoteScratch takes a scratch repository out of the scratch lifecycle:
+	// its kind becomes "formal", its expiry and its owner clear. It returns
+	// ErrRepositoryNotFound for an unknown key and ErrRepositoryNotScratch
+	// when the repository is not a scratch one.
+	PromoteScratch(ctx context.Context, key RepoKey) (Repository, error)
+	// ExpiredScratches returns the keys of the scratch repositories whose
+	// expiry has passed at, of the storage (of every storage when it is
+	// empty), ascending by ID.
+	ExpiredScratches(ctx context.Context, storage string, at time.Time) ([]RepoKey, error)
 
 	// ArchiveRepository freezes the repository: it keeps its row, its name and
 	// its objects, and no update may change it any more. It remains readable

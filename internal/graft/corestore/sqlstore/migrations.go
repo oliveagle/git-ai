@@ -245,6 +245,22 @@ var sqliteMigrations = []*migrate.Migration{
 			`DROP TABLE graft_mirror_targets`,
 		},
 	},
+	{
+		// The scratch lifecycle of a repository (doc/graft/PLAN17.md): the
+		// kind of the repository, the expiry of a scratch repository and the
+		// identity that created it. Existing repositories are formal.
+		Id: "20261129000000_graft_scratch",
+		Up: []string{
+			`ALTER TABLE graft_repositories ADD COLUMN kind TEXT NOT NULL DEFAULT 'formal'`,
+			`ALTER TABLE graft_repositories ADD COLUMN expires_at TEXT`,
+			`ALTER TABLE graft_repositories ADD COLUMN scratch_owner TEXT`,
+		},
+		Down: []string{
+			`ALTER TABLE graft_repositories DROP COLUMN scratch_owner`,
+			`ALTER TABLE graft_repositories DROP COLUMN expires_at`,
+			`ALTER TABLE graft_repositories DROP COLUMN kind`,
+		},
+	},
 }
 
 // notOwnedPackKeyMessage is the error of the trigger that refuses a changeset
@@ -488,6 +504,20 @@ var postgresMigrations = []*migrate.Migration{
 		Down: []string{
 			`DROP TABLE graft_mirror_syncs`,
 			`DROP TABLE graft_mirror_targets`,
+		},
+	},
+	{
+		// See the SQLite migration of the same ID.
+		Id: "20261129000000_graft_scratch",
+		Up: []string{
+			`ALTER TABLE graft_repositories ADD COLUMN kind TEXT NOT NULL DEFAULT 'formal'`,
+			`ALTER TABLE graft_repositories ADD COLUMN expires_at TIMESTAMPTZ`,
+			`ALTER TABLE graft_repositories ADD COLUMN scratch_owner TEXT`,
+		},
+		Down: []string{
+			`ALTER TABLE graft_repositories DROP COLUMN scratch_owner`,
+			`ALTER TABLE graft_repositories DROP COLUMN expires_at`,
+			`ALTER TABLE graft_repositories DROP COLUMN kind`,
 		},
 	},
 }

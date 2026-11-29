@@ -20,6 +20,10 @@ import (
 const (
 	// CodeAllowed is the code of a push the policy allows.
 	CodeAllowed = "allowed"
+	// CodeScratch is the code of a push of a scratch repository: the mirror
+	// policy does not apply to it, its life is too short for a mirror
+	// (doc/graft/PLAN17.md).
+	CodeScratch = "scratch_repository"
 	// CodeNoTarget is the code of a repository without a mirror target.
 	CodeNoTarget = "no_mirror_target"
 	// CodeNeverSynced is the code of a repository whose mirrors never
@@ -111,6 +115,10 @@ type Input struct {
 	Repository string
 	// Branch is the branch the push writes, without the refs/heads/ prefix.
 	Branch string
+	// Scratch tells that the repository is a scratch repository: the mirror
+	// policy does not apply to it, and the push is allowed whatever the
+	// targets are (doc/graft/PLAN17.md).
+	Scratch bool
 	// Targets are the mirror targets of the repository, with the state of
 	// their last publication.
 	Targets []Target
@@ -134,6 +142,11 @@ func Decide(in Input) Decision {
 	policy := in.Policy
 	if !policy.Enabled() {
 		return Decision{Allowed: true, Code: CodeAllowed}
+	}
+	if in.Scratch {
+		// A scratch repository is temporary and would be swept before its
+		// mirror caught up: the policy does not hold its pushes back.
+		return Decision{Allowed: true, Code: CodeScratch}
 	}
 
 	enabled := make([]Target, 0, len(in.Targets))
