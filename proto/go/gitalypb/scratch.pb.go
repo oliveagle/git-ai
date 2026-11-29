@@ -30,7 +30,7 @@ type CreateScratchRequest struct {
 	// ttl_seconds is how long the scratch lives, from its creation. Zero takes
 	// the server's default.
 	TtlSeconds int64 `protobuf:"varint,2,opt,name=ttl_seconds,json=ttlSeconds,proto3" json:"ttl_seconds,omitempty"`
-	// default_branch is the branch that HEAD of the new repository points to.
+	// default_branch is the branch that HEAD of the new scratch points to.
 	DefaultBranch string `protobuf:"bytes,3,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -92,7 +92,7 @@ type CreateScratchResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// repository is the new scratch.
 	Repository *Repository `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
-	// relative_path is the repository's path relative to its storage.
+	// relative_path is the scratch's path relative to its storage.
 	RelativePath string `protobuf:"bytes,2,opt,name=relative_path,json=relativePath,proto3" json:"relative_path,omitempty"`
 	// default_branch is the branch HEAD points to.
 	DefaultBranch string `protobuf:"bytes,3,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`
@@ -172,7 +172,7 @@ func (x *CreateScratchResponse) GetOwner() string {
 // Scratch is one scratch of the storage.
 type Scratch struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// relative_path is the repository's path relative to its storage.
+	// relative_path is the scratch's path relative to its storage.
 	RelativePath string `protobuf:"bytes,1,opt,name=relative_path,json=relativePath,proto3" json:"relative_path,omitempty"`
 	// owner is the identity that created the scratch.
 	Owner string `protobuf:"bytes,2,opt,name=owner,proto3" json:"owner,omitempty"`
@@ -625,9 +625,9 @@ func (x *PromoteScratchRequest) GetRepository() *Repository {
 // PromoteScratchResponse is a response for PromoteScratch.
 type PromoteScratchResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// repository is the promoted repository.
+	// repository is the promoted scratch, now formal.
 	Repository *Repository `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
-	// relative_path is the repository's path relative to its storage.
+	// relative_path is the scratch's path relative to its storage.
 	RelativePath  string `protobuf:"bytes,2,opt,name=relative_path,json=relativePath,proto3" json:"relative_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

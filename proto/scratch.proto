@@ -8,18 +8,17 @@ import "shared.proto";
 option go_package = "github.com/feder-cr/git-ai/proto/go/gitalypb";
 
 // ScratchService manages the scratches of the storage: temporary
-// repositories with a UUID name and a short life (doc/graft/PLAN17.md). An
-// agent creates a scratch, works in it like any repository, and exports it
-// when it is done; an operator publishes it to the object store and promotes
-// it to a formal repository. The scratch lifecycle is a property of the
-// storage core: a scratch is a row with kind='scratch', an expiry and an
-// owner.
+// workspaces with a UUID name and a short life (doc/graft/PLAN17.md). An
+// agent creates a scratch, works in it, and exports it when it is done; an
+// operator publishes it to the object store and promotes it to a formal
+// repository. The scratch lifecycle is a property of the storage core: a
+// scratch is a row with kind='scratch', an expiry and an owner.
 service ScratchService {
 
-  // CreateScratch creates a scratch: a repository whose relative path is a
-  // UUID, born kind='scratch' with an expiry, registered in the storage core
-  // with a first changeset holding its HEAD. The initial commit is made by
-  // the client afterwards, like graft repo create --initial-commit.
+  // CreateScratch creates a scratch: a temporary workspace whose relative
+  // path is a UUID, born kind='scratch' with an expiry, registered in the
+  // storage core with a first changeset holding its HEAD. The initial commit
+  // is made by the client afterwards, like graft repo create --initial-commit.
   rpc CreateScratch(CreateScratchRequest) returns (CreateScratchResponse) {
     option (op_type) = {
       op: MUTATOR
@@ -47,8 +46,8 @@ service ScratchService {
 
   // PublishScratch uploads the tar archive of a revision to the object store
   // of the storage core, under a key that names the scratch and the commit,
-  // and returns the key and a URL. It is the artifact-repository step: the
-  // object store is the artifact store of the deployment.
+  // and returns the key and a URL. It is the artifact step: the object store
+  // is the artifact store of the deployment.
   rpc PublishScratch(PublishScratchRequest) returns (PublishScratchResponse) {
     option (op_type) = {
       op: MUTATOR
@@ -76,7 +75,7 @@ message CreateScratchRequest {
   // ttl_seconds is how long the scratch lives, from its creation. Zero takes
   // the server's default.
   int64 ttl_seconds = 2;
-  // default_branch is the branch that HEAD of the new repository points to.
+  // default_branch is the branch that HEAD of the new scratch points to.
   string default_branch = 3;
 }
 
@@ -84,7 +83,7 @@ message CreateScratchRequest {
 message CreateScratchResponse {
   // repository is the new scratch.
   Repository repository = 1;
-  // relative_path is the repository's path relative to its storage.
+  // relative_path is the scratch's path relative to its storage.
   string relative_path = 2;
   // default_branch is the branch HEAD points to.
   string default_branch = 3;
@@ -96,7 +95,7 @@ message CreateScratchResponse {
 
 // Scratch is one scratch of the storage.
 message Scratch {
-  // relative_path is the repository's path relative to its storage.
+  // relative_path is the scratch's path relative to its storage.
   string relative_path = 1;
   // owner is the identity that created the scratch.
   string owner = 2;
@@ -166,8 +165,8 @@ message PromoteScratchRequest {
 
 // PromoteScratchResponse is a response for PromoteScratch.
 message PromoteScratchResponse {
-  // repository is the promoted repository.
+  // repository is the promoted scratch, now formal.
   Repository repository = 1;
-  // relative_path is the repository's path relative to its storage.
+  // relative_path is the scratch's path relative to its storage.
   string relative_path = 2;
 }
