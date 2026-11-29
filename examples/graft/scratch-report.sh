@@ -126,7 +126,11 @@ wait_for_socket() {
 log "Starting the standalone Gitaly"
 "$work/bin/gitaly" serve "$work/config.toml" >"$work/gitaly.log" 2>&1 &
 gitaly_pid=$!
-wait_for_socket "$work/run/gitaly.sock"
+if ! wait_for_socket "$work/run/gitaly.sock"; then
+  echo "scratch-report: gitaly did not start — its log is:" >&2
+  cat "$work/gitaly.log" >&2
+  exit 1
+fi
 
 export GRAFT_ADDRESS="unix:$work/run/gitaly.sock"
 export GRAFT_STORAGE=default
