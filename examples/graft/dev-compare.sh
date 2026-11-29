@@ -39,6 +39,12 @@
 #   development, no clone" actually pays: nothing is cloned, and the tier
 #   that fronts the reads is what the comparison measures.
 #
+#   Phase 3b (the seed act): after the timed reads, the comparison takes a
+#   snapshot of the contention branch, starts a fresh tier preloaded from the
+#   seed file and re-reads through it. Every object must be served from the
+#   seed — zero misses, zero corrupt records — the win a tier preloaded
+#   from a seed pays, proven against this comparison's own repository.
+#
 # Usage: examples/graft/dev-compare.sh [WORKDIR] [--agents N] [--changes N]
 #                                      [--conflict-rate F] [--mode M] [--seed N]
 #                                      [--max-attempts N] [--require-identical]
@@ -136,7 +142,7 @@ standalone = true
 EOF
 
 cleanup() {
-  for pid in ${cache_pid:-} ${gitaly_pid:-}; do
+  for pid in ${seed_pid:-} ${cache_pid:-} ${gitaly_pid:-}; do
     [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
   done
 }
@@ -159,6 +165,7 @@ wait_for_socket "$work/run/gitaly.sock"
 
 log "Starting the graft-cache daemon tier"
 cache_metrics_port=$(( 49200 + RANDOM % 1000 ))
+seed_metrics_port=$(( cache_metrics_port + 1000 ))
 "$work/bin/graft-cache" \
   --listen "unix:$work/run/cache.sock" \
   --upstream "unix:$work/run/gitaly.sock" \
@@ -324,6 +331,62 @@ if [ -n "$stats" ]; then
   echo "$stats" | jq -r '"    hit_rate: \(.hit_rate)\n    object_hits: \(.object_hits)\n    object_misses: \(.object_misses)\n    disk_hits: \(.disk_hits)\n    tree_hits: \(.tree_hits)\n    tree_misses: \(.tree_misses)"'
 else
   echo "  (stats unreachable — the metrics server may not have bound)" >&2
+fi
+
+log "  the seed act: a fresh tier preloaded from a snapshot of the contention branch"
+snapshot_line="$("$work/bin/graft-cache" snapshot \
+  --upstream "unix:$work/run/gitaly.sock" \
+  --token "$shared_token" \
+  --repo demo.git \
+  --rev "$branch_reads" \
+  --out "$work/branch.seed")"
+echo "  $snapshot_line"
+snapshot_objects="$(printf '%s' "$snapshot_line" | sed -n 's/^snapshot: \([0-9]*\) objects.*/\1/p')"
+if [ -z "$snapshot_objects" ]; then
+  echo "dev-compare: could not parse the snapshot report: $snapshot_line" >&2
+  exit 1
+fi
+
+"$work/bin/graft-cache" \
+  --listen "unix:$work/run/cache-seed.sock" \
+  --upstream "unix:$work/run/gitaly.sock" \
+  --tier daemon \
+  --max-bytes 268435456 \
+  --token "$shared_token" \
+  --metrics-addr "127.0.0.1:$seed_metrics_port" \
+  --seed "$work/branch.seed" >"$work/cache-seed.log" 2>&1 &
+seed_pid=$!
+wait_for_socket "$work/run/cache-seed.sock"
+
+log "  re-reading through the seeded tier (nothing is warmed — the seed preloads)"
+seed_json="$work/read-seed.json"
+reads_arm "unix:$work/run/cache-seed.sock" "$branch_reads" 5 "$seed_json"
+seed_median=$(json_median_ms "$seed_json")
+echo "  seeded tier: median ${seed_median}ms ($(jq -r '.objects' "$seed_json") objects, $(jq -r '.bytes' "$seed_json") bytes)"
+
+seed_stats=""
+for _ in $(seq 50); do
+  seed_stats=$(curl -sfS -m 1 "http://127.0.0.1:$seed_metrics_port/stats" 2>/dev/null) && break
+  sleep 0.1
+done
+if [ -n "$seed_stats" ]; then
+  echo "$seed_stats" | jq -r '"    seeded_objects: \(.seeded_objects)\n    object_hits: \(.object_hits)\n    object_misses: \(.object_misses)\n    seed_corrupt: \(.seed_corrupt)"'
+fi
+seed_objects="$(echo "$seed_stats" | jq -r '.seeded_objects')"
+seed_object_misses="$(echo "$seed_stats" | jq -r '.object_misses')"
+seed_corrupt="$(echo "$seed_stats" | jq -r '.seed_corrupt')"
+
+kill "$seed_pid" 2>/dev/null || true
+wait "$seed_pid" 2>/dev/null || true
+seed_pid=""
+sleep 0.2
+
+log "  seed verdict"
+if [ "$seed_objects" = "$snapshot_objects" ] && [ "$seed_object_misses" = "0" ] && [ "$seed_corrupt" = "0" ]; then
+  echo "  the tier preloads from the seed: every object served from the seed, zero misses, zero corrupt records"
+else
+  echo "  FAILED — seeded_objects=$seed_objects (expected $snapshot_objects), object_misses=$seed_object_misses (expected 0), seed_corrupt=$seed_corrupt (expected 0)" >&2
+  exit 1
 fi
 
 log "Side-by-side comparison (contention phase)"

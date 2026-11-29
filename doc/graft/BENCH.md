@@ -509,6 +509,40 @@ win for a workload whose trees are large enough to matter. The reads phase
 reports both (median time and `/stats` hit accounting) so the comparison
 stays honest at every scale.
 
+### Phase 3b (the seed act) — the preload proof
+
+Fresh containerized run at the head of the branch (2026-11-30): seed 7,
+10 agents x 5 changes, `dev-compare-container.sh`, the same isolation as the
+records above — and a new phase 3b added to the runner: after the timed reads,
+the comparison snapshots the contention branch
+(`graft-cache snapshot --rev bench-remote-contention`), starts a fresh
+tier preloaded from the seed file, and re-reads through it. Every object must
+be served from the seed — zero misses, zero corrupt records — and the script
+exits nonzero otherwise:
+
+- Phase 1 (consistency, conflict-rate 0): the local arm landed 45/50 (5 failed,
+  7.44 attempts per landed change, duration 17.01 s) against the remote arm's
+  50/50 (1.00 attempt, 2.63 s). The two branches landed different trees (the
+  classic arm lost changes).
+- Phase 2 (contention, conflict-rate 0.25, 0.20 observed): the local arm landed
+  38/50 (12 failed, 10 conflicts) against the remote arm's 40/50 (10 failed,
+  7.34 attempts per landed change, 15.26 s). Different trees, as expected.
+- Phase 3 (reads): 41 objects, 722 bytes — the tier served the read at a median
+  of 1 ms against 5 ms direct Gitaly (5x), with `object_hits 205`, `tree_hits 5`,
+  `hit_rate 0.833` — the same steady-state accounting as the records above.
+- Phase 3b (the seed act): the snapshot wrote **54 objects** (2,903 bytes, 0
+  missing); the fresh seeded tier served the same read at a median of 2 ms with
+  **`seeded_objects 54`, `object_misses 0`, `seed_corrupt 0`** — every seeded
+  object served from the seed, zero upstream fetches, zero damaged records.
+
+The seed act closes the loop the reads phase left open: the tier's real win is
+not the one-warm-pass speedup (1-5x at this scale, the latency floor of the
+round trip) but preloading an artifact's objects so a cold tier serves every
+read from the seed. The phase 3b gate makes that a hard contract: a tier that
+cannot serve the snapshot from the seed fails the comparison, not just the
+measurement.
+
+
 ### The reliability ablation — the retry budget
 
 `--max-attempts 100` makes the classic path converge in the consistency phase
