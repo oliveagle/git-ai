@@ -60,8 +60,9 @@ answered when GitLab is absent. One of those RPCs is the scratch lifecycle
 (doc/graft/PLAN17.md): a scratch, a temporary workspace with a bare UUID
 name — never a .git name — and a short life, which an agent creates and works
 in — the temporary workspace, not a formal repository — and which an operator
-exports, publishes to the object store or promotes to a formal repository; the
-sweep of the job layer archives an expired one through the archive lifecycle.
+exports, publishes to the object store or promotes to a formal repository — the
+promote wires CI by landing the pipeline file; the sweep of the job layer
+archives an expired one through the archive lifecycle.
 
 ## Mapping of Scion ideas to Graft
 

@@ -223,7 +223,7 @@ graft commit -C workdir -m "Add tool" --land main
 # The operator packages it, publishes it and promotes it.
 graft scratch export <uuid> -o tool.tar
 graft scratch publish <uuid>          # key: artifacts/<uuid>/<commit>.tar
-graft scratch promote <uuid>          # formal: takes the mirror policy
+graft scratch promote <uuid>          # formal: takes the mirror policy, wired to CI
 ```
 
 `create`, `list` and `export` are on the agent allowlist; `publish` and
@@ -233,7 +233,7 @@ observer at the key it returns, and an expired scratch is archived by
 
 The whole loop — two agents collaborating on one scratch, an HTML report as its
 content, the export, the publish, the observer serving the archive over HTTP, the
-promote, and the sweep of a short-lived scratch — runs end to end in one
+promote (wired to CI: the pipeline file landed), and the sweep of a short-lived scratch — runs end to end in one
 self-contained script, `examples/graft/scratch-report.sh`. It starts a standalone Gitaly with the storage
 core, two named agents and the observer, walks the lifecycle and fails nonzero when
 any step is wrong; nothing outside the work directory is written.

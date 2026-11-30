@@ -9,8 +9,11 @@ machine.
 ## What Graft is not
 
 - **Not a hosting product.** Graft has no web UI, no issues, no merge request
-  review workflow and no CI. It is a Git-compatible server with extra RPCs and
-  a command-line client for agent workspaces.
+  review workflow and no CI of its own — it is a Git-compatible server with
+  extra RPCs and a command-line client for agent workspaces. The CI a
+  repository runs is configured in the repository itself (for a scratch, landed
+  by `graft scratch promote`), and executed by an external CI system, not
+  by graft.
 - **Not a replacement for GitLab.** Standalone mode removes the dependency on
   GitLab for access checks and hooks. It does not provide GitLab's features.
 - **Not a Scion implementation.** Graft adopts ideas from Anthropic's article
@@ -218,15 +221,26 @@ Git hooks use private.
   A scratch is exempt from the mirror policy; a promoted one takes the policy
   from its first push on. There is no rename on promotion: the relative path
   (the UUID) stays, and renaming under a proper name is a future step.
-  A scratch is also never a repository of the observer: the fleet views of
-  the observer (the snapshot, the nodes, the counters and the events) count
-  formal repositories only, so a scratch is never shown as one.
-  There is also no CI-CD wiring on promotion: `PromoteScratch` takes the
-  mirror policy and nothing else — no pipeline, no trigger, no hook. A
-  promoted scratch is an ordinary formal repository from that point, but the
-  step that would hand it to a CI system is not built. It is a pending
-  decision (which CI, what triggers it, what it runs) — a scratch is
-  published, served and promoted today, but not connected to CI/CD.
+  A scratch is also never a repository of the observer: the fleet
+  views of the observer (the snapshot, the nodes, the counters and the events)
+  count formal repositories only, so a scratch is never shown as one. After
+  promotion the repository is shown like any formal repository.
+  On promotion the repository is wired to CI: `graft scratch promote` lands a
+  `.woodpecker.yaml` on the branch HEAD points to, with the server address and
+  the relative path of the promoted repository substituted into the file. The
+  pipeline is the repo-carried config: the file is checked in, edited and owned
+  by the repository, and the operator may tune it (the address, the image, the
+  build steps) before the first push. If the branch cannot be committed to —
+  the branch policy denies the push, for example — the promote still flips the
+  kind and the CLI reports the wiring failure with both facts; the operator
+  lands the file by hand once the policy allows it. A required mirror policy
+  adds a precondition to the wiring's own land: the promoted repository takes
+  the policy from its first push on, so it needs a mirror target registered
+  (`graft mirror queue add`) before the wiring commit can be landed. An
+  already-present `.woodpecker.yaml` is kept as-is, not overwritten.
+  A server-side unified config — a pipeline file managed by the server instead
+  of the repository — is a possible future feature, isolated to an ops surface;
+  today the repo carries the file and the server does not template anything.
 - `graft clone` needs the branch to exist. An empty repository cannot be cloned:
   `graft repo create --initial-commit` gives it a first commit.
 - Durability of written objects assumes a local journaling filesystem, ext4 (in

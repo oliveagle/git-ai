@@ -42,7 +42,10 @@ to a formal repository.
   and prints the key: the artifact step. It is an operator action.
 - promote SCRATCH takes a scratch out of the scratch lifecycle: its kind
   becomes formal, its expiry clears, and the mirror policy applies to it from
-  then on. It is an operator action.
+  then on. It also lands a pipeline file (.woodpecker.yaml) on the branch HEAD
+  points to, so that the promoted repository carries its own CI wiring (repo-
+  carried config: the pipeline file is checked in, edited and owned by the
+  repository). It is an operator action.
 - sweep archives the expired scratches through the archive lifecycle: a swept
   scratch is purged by the archive, never deleted directly. It is the job the
   worker runs on a schedule, callable by hand. It is an operator action.`
@@ -285,6 +288,16 @@ func scratchPublish(ctx context.Context, out io.Writer, o *options, f *scratchFl
 	return nil
 }
 
+// scratchPromoteResult is the JSON output of graft scratch promote.
+type scratchPromoteResult struct {
+	Scratch                string `json:"scratch"`
+	Promoted               string `json:"promoted"`
+	PipelineFile           string `json:"pipeline_file"`
+	PipelineBranch         string `json:"pipeline_branch,omitempty"`
+	PipelineCommit         string `json:"pipeline_commit,omitempty"`
+	PipelineAlreadyPresent bool   `json:"pipeline_already_present,omitempty"`
+}
+
 func scratchPromote(ctx context.Context, out io.Writer, o *options, args []string) error {
 	if len(args) != 1 || args[0] == "" {
 		return usagef("scratch promote takes one scratch: %s", scratchSynopsis)
@@ -300,13 +313,41 @@ func scratchPromote(ctx context.Context, out io.Writer, o *options, args []strin
 	}
 	registerCloser(ctx, client)
 
-	if err := client.Scratch(relativePath).PromoteScratch(ctx); err != nil {
+	scratch := client.Scratch(relativePath)
+	if err := scratch.PromoteScratch(ctx); err != nil {
 		return err
 	}
+
+	// The promote flipped the kind; CI is wired next: the repository carries
+	// its own pipeline file (repo-carried config), landed on the branch HEAD
+	// points to. An error here does not undo the promote: the repo is formal
+	// either way, so it is reported with both facts.
+	author, err := parseAuthor(o.author)
+	if err != nil {
+		return err
+	}
+	user := sdk.User{ID: pick(o.user, anonymousUser), Username: pick(o.user, anonymousUser), Name: author.Name, Email: author.Email}
+	wiring, err := wireCI(ctx, scratch, o.address, relativePath, user, author)
+	if err != nil {
+		return fmt.Errorf("the scratch %s was promoted to a formal repository, but CI was not wired: %w", displayText(relativePath), err)
+	}
+
 	if o.jsonOut {
-		return writeStorageJSON(out, map[string]string{"scratch": relativePath, "promoted": "true"})
+		return writeStorageJSON(out, scratchPromoteResult{
+			Scratch:                relativePath,
+			Promoted:               "true",
+			PipelineFile:           pipelineFileName,
+			PipelineBranch:         wiring.Branch,
+			PipelineCommit:         wiring.Commit,
+			PipelineAlreadyPresent: wiring.AlreadyPresent,
+		})
 	}
 	fmt.Fprintf(out, "promoted %s to a formal repository: it takes the mirror policy from now on\n", displayText(relativePath))
+	if wiring.AlreadyPresent {
+		fmt.Fprintf(out, "kept %s as-is: the repository already carries its pipeline file\n", pipelineFileName)
+	} else {
+		fmt.Fprintf(out, "wired CI: %s at %s on %s\n", pipelineFileName, wiring.Commit, displayText(wiring.Branch))
+	}
 	return nil
 }
 

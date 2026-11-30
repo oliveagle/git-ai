@@ -15,7 +15,9 @@
 #           <commit>.tar). The script downloads it and checks it is byte
 #           identical to the exported tar.
 #   Act 4 — the operator promotes the scratch: it leaves the scratch listing
-#           and takes the attributes of a formal repository.
+#           and takes the attributes of a formal repository, and is wired
+#           to CI: the pipeline file is landed on the branch HEAD points to,
+#           so the promoted repository carries its own CI config.
 #   Act 5 — the sweep: a short-lived scratch (ttl 2s) expires, and the
 #           operator sweeps it: it is archived through the archive lifecycle
 #           (never deleted directly) and leaves the scratch listing. The
@@ -97,8 +99,15 @@ public_key_file = "$work/tokens/writer.pub"
 name = "reviewer"
 public_key_file = "$work/tokens/reviewer.pub"
 
-# Either agent may land on any branch of the scratch. Any other actor is
-# refused: an unmatched update is denied by the policy.
+# Either agent may land on any branch of the scratch. The operator may land
+# everywhere too: the promote lands the pipeline file on the branch HEAD
+# points to. Any other actor is refused: an unmatched update is denied by
+# the policy.
+[[graft.policy]]
+actor = "shared"
+refs = ["refs/heads/**"]
+allow = true
+
 [[graft.policy]]
 actor = "writer"
 refs = ["refs/heads/**"]
@@ -273,12 +282,23 @@ export_sha="$(sha256sum "$tar_path" | cut -d' ' -f1)"
 }
 echo "  served artifact is byte identical to the export tar (sha256 $served_sha)"
 
-log "operator: promoting the scratch to a formal repository"
-GRAFT_ADDRESS="$GRAFT_ADDRESS" GRAFT_STORAGE=default GRAFT_TOKEN="$shared_token" \
-  "$work/bin/graft" scratch promote "$scratch"
+log "operator: promoting the scratch to a formal repository — and wiring CI"
+promote_out="$(GRAFT_ADDRESS="$GRAFT_ADDRESS" GRAFT_STORAGE=default GRAFT_TOKEN="$shared_token" GRAFT_USER=shared \
+  "$work/bin/graft" scratch promote "$scratch" --json)"
+printf '%s' "$promote_out" | jq -e --arg s "$scratch" '.scratch == $s and .promoted == "true" and (.pipeline_commit | length > 0)' >/dev/null \
+  || { echo "scratch-report: the promote did not wire CI: $promote_out" >&2; exit 1; }
+pipeline_commit="$(printf '%s' "$promote_out" | jq -r .pipeline_commit)"
+echo "  wired CI: .woodpecker.yaml at $pipeline_commit"
 list_after="$(GRAFT_ADDRESS="$GRAFT_ADDRESS" GRAFT_STORAGE=default GRAFT_TOKEN="$shared_token" "$work/bin/graft" scratch list --json)"
 printf '%s' "$list_after" | jq -e --arg s "$scratch" '[.scratches[] | select(.scratch == $s)] | length == 0' >/dev/null \
   || { echo "scratch-report: the scratch is still listed after the promote" >&2; exit 1; }
+
+promote_export="$work/promoted.tar"
+GRAFT_ADDRESS="$GRAFT_ADDRESS" GRAFT_STORAGE=default GRAFT_TOKEN="$shared_token" \
+  "$work/bin/graft" scratch export "$scratch" -o "$promote_export"
+tar -tf "$promote_export" | rg "\.woodpecker\.yaml" >/dev/null \
+  || { echo "scratch-report: the promoted repository does not carry .woodpecker.yaml" >&2; exit 1; }
+echo "  the archive of the promoted repository carries .woodpecker.yaml"
 
 log "operator: the short life — a short-lived scratch expires and is swept"
 short_out="$(as_agent writer "$work/bin/graft" scratch create --ttl 2s --json)"
@@ -315,8 +335,9 @@ echo "  archive:   $tar_path ($(stat -c%s "$tar_path") bytes, sha256 $export_sha
 echo "  key:       $key"
 echo "  served at: http://127.0.0.1:$port/$key"
 echo "  promoted:  yes (the listing is empty)"
+echo "  CI wired:  .woodpecker.yaml at $pipeline_commit"
 echo "  swept:     yes (the short-lived scratch expired and was archived)"
 echo
 echo "scratch-report: OK — the HTML report was developed in a scratch, exported, published,"
-echo "                  served by the observer (byte identical), promoted to a formal repository,"
-echo "                  and a short-lived scratch was swept"
+echo "                  served by the observer (byte identical), promoted to a formal repository"
+echo "                  (wired to CI: .woodpecker.yaml), and a short-lived scratch was swept"

@@ -79,6 +79,16 @@ A scratch is created with one call:
   policy applies to it from then on. The relative path (the UUID) stays:
   promoting is a change of lifecycle, not a rename. Renaming is a future step
   (fork/import under a proper name), documented in doc/graft/LIMITATIONS.md.
+  The promote is also CI wiring: `graft scratch promote` lands a
+  `.woodpecker.yaml` on the branch HEAD points to — repo-carried config, the
+  file checked in by the repository (the server does not template anything) —
+  with the server address and the relative path substituted into it. The
+  wiring commit goes through the same gates as any other push, so it can be
+  refused by a required mirror policy or a branch policy; the CLI reports
+  both the promotion and the wiring failure when it is. A server-side
+  unified config, managed by the server instead of the repository, is a
+  possible future feature isolated to an ops surface; today the repo carries
+  the file.
 
 The **sweep** is a job of the job layer (doc/graft/JOBS.md): a schedule finds
 the scratches whose `expires_at` passed and archives them through the
@@ -148,7 +158,9 @@ graft scratch promote SCRATCH [--json]
 `create` prints the UUID relative path (and the storage), `--json` the full
 result. `list` shows owner, created and expiry per scratch. `export` writes
 the tar to `-o` (or stdout). `publish` uploads and prints the bucket key and
-URL. `promote` reports the scratch now formal.
+URL. `promote` reports the scratch now formal and lands the pipeline file
+(.woodpecker.yaml) on the branch HEAD points to — the repository carries its own
+CI wiring, checked in and owned by it.
 
 The CLI signs with the shared token by default; `create`, `list` and
 `export` also work with an agent key (they are on the allowlist), `publish`
@@ -170,8 +182,10 @@ and `promote` need the shared token.
 - the demo script: `examples/graft/scratch-report.sh` runs the whole lifecycle
   end to end against a real server — two agents (an SSH key each), an HTML report
   as the content, the export, the publish, the observer serving the artifact over
-  HTTP (byte identical to the export) and the promote — and fails nonzero when
-  any step is wrong. It is the evidence for the flow, not a unit test.
+  HTTP (byte identical to the export) and the promote — which wires CI by
+  landing the pipeline file and re-archiving the promoted repository (the
+  archive carries it) — and fails nonzero when any step is wrong. It is the
+  evidence for the flow, not a unit test.
 
 ## 7. Files
 
@@ -184,7 +198,7 @@ and `promote` need the shared token.
 - `internal/gitaly/service/scratch/server.go` — the service.
 - `internal/gitaly/service/setup/register.go` — registration.
 - `internal/gitaly/server/auth/agent_methods.go` — the allowlist.
-- `cmd/graft/scratch.go` — the CLI.
+- `cmd/graft/scratch.go` — the CLI, and `cmd/graft/promote_pipeline.go` — the CI wiring landed by the promote.
 - `sdk/scratch.go` — the SDK methods.
 - `internal/graft/jobs/scratch.go` — the sweep job.
 - `examples/graft/scratch-report.sh` — the end-to-end demo script.

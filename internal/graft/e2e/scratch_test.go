@@ -84,14 +84,43 @@ func TestScratchWithTheCLI(t *testing.T) {
 	require.Contains(t, published.Key, "artifacts/"+rel+"/"+landed+".tar", "the key names the scratch and the commit")
 	require.Equal(t, landed, published.Commit)
 
-	// The operator promotes the scratch: it leaves the scratch
-	// listing and takes the attributes of a formal repository.
-	runGraft(t, bin, operator, "scratch", "promote", rel)
+	// The operator promotes the scratch: it leaves the scratch listing,
+	// takes the attributes of a formal repository, and is wired to CI:
+	// the pipeline file is landed on the branch HEAD points to.
+	promoteOut := runGraft(t, bin, operator, "scratch", "promote", rel, "--json")
+	var promoted struct {
+		Scratch                string `json:"scratch"`
+		Promoted               string `json:"promoted"`
+		PipelineFile           string `json:"pipeline_file"`
+		PipelineBranch         string `json:"pipeline_branch"`
+		PipelineCommit         string `json:"pipeline_commit"`
+		PipelineAlreadyPresent bool   `json:"pipeline_already_present"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(promoteOut), &promoted))
+	require.Equal(t, rel, promoted.Scratch)
+	require.Equal(t, "true", promoted.Promoted)
+	require.Equal(t, ".woodpecker.yaml", promoted.PipelineFile)
+	require.False(t, promoted.PipelineAlreadyPresent, "the pipeline file is landed, not kept")
+	require.Equal(t, "main", promoted.PipelineBranch)
+	require.NotEmpty(t, promoted.PipelineCommit)
+
 	listOut = runGraft(t, bin, operator, "scratch", "list", "--json")
 	require.NotContains(t, listOut, rel)
 
-	// The branch the agent landed is still served.
-	n.requireServed(t, rel, map[string]string{"main": landed})
+	// The branch the agent landed is still served, now one commit on top of
+	// that landing: the pipeline file.
+	main, err := n.agent(t, rel).ResolveRevision(n.ctx, "main")
+	require.NoError(t, err)
+	require.Equal(t, promoted.PipelineCommit, main, "the pipeline file was landed on the branch")
+	require.NotEqual(t, landed, main, "the pipeline file is on top of the agent's landing")
+
+	// The repository carries its own pipeline file.
+	ref, err := n.agent(t, rel).ReadFile(n.ctx, "main", ".woodpecker.yaml")
+	require.NoError(t, err, "the promoted repository carries its pipeline file")
+	require.Contains(t, string(ref), "GRAFT_REPO: "+rel)
+	require.Contains(t, string(ref), "graft clone")
+
+	n.requireServed(t, rel, map[string]string{"main": main})
 }
 
 // assertTarContains reads the tar archive at path and checks that every name

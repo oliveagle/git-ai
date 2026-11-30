@@ -132,6 +132,24 @@ iptables -I INPUT "$((pos+1))" -s 10.126.0.0/16 -p tcp --dport 8076 -j ACCEPT
 iptables-save > /etc/iptables/rules.v4
 ```
 
+## Wiring a promoted scratch
+
+`graft scratch promote` wires CI at the same time it flips the scratch to a
+formal repository: it lands a `.woodpecker.yaml` on the branch HEAD points to
+— the same file as `woodpecker.yaml` above, with the server address and the
+relative path of the repository substituted into it. The pipeline is
+repo-carried config: the file is checked in, edited and owned by the
+repository. An already-present `.woodpecker.yaml` is kept as-is.
+
+The land goes through the same gates as any other push — the branch policy,
+and a required mirror policy, which needs a mirror target registered before
+the wiring can be landed. When the wiring is refused, the promote still flips
+the kind and the CLI reports both facts; the operator lands the file by hand
+once the policy allows. What the promote does *not* do is the rest of the
+wiring below: no mirror target is created, no Woodpecker activation, no
+branch rule. The promote hands the repository its pipeline file; the steps in
+the next section wire the rest.
+
 ## Wiring a repository
 
 1. Create the repository in graft — it needs a mirror target before it takes a
@@ -150,7 +168,7 @@ iptables-save > /etc/iptables/rules.v4
    A mirror whose branch holds commits graft does not know (a pre-existing
    forge repository) refuses the first land with `invalid commit`; publish the
    graft branch over it once with `--force` on the target.
-2. Land `woodpecker.yaml` in the repository, adapted to it.
+2. Land `woodpecker.yaml` in the repository, adapted to it. A repository promoted from a scratch already has the file landed — see "Wiring a promoted scratch" above; adjust it to the deployment.
 3. Enable the repository in Woodpecker (the webhook is created on activation);
    the first push from the mirror then runs the pipeline.
 4. Make the result count: give the branch a rule, and reload the server with
