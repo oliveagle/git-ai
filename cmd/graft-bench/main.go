@@ -87,6 +87,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "reads" {
 		return runReads(ctx, args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "search" {
+		return runSearch(ctx, args[1:], stdout, stderr)
+	}
 
 	opts, err := parseOptions(args, stderr)
 	if err != nil {
