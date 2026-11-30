@@ -179,3 +179,41 @@ func secondRepo(t *testing.T, env serverEnv, path, content string) (string, stri
 		gittest.WithBranch("main"))
 	return repoProto.GetRelativePath(), repoPath
 }
+
+func TestSearchNamedRepositoriesReportsACacheHit(t *testing.T) {
+	env := startServer(t)
+	env.seedMain(t, map[string]string{"a.txt": "needle in repo one\n"})
+
+	// The first identical search is a miss: no cache note. The second hits
+	// the server's result cache and is reported on the stderr.
+	code, _, stderr := runCLI(t, "search", "needle",
+		"--repos", env.relPath, "--rev", "main",
+		"-address", env.addr, "-storage", env.storage)
+	require.Equal(t, exitOK, code, stderr)
+	require.NotContains(t, stderr, "result cache")
+
+	code, _, stderr = runCLI(t, "search", "needle",
+		"--repos", env.relPath, "--rev", "main",
+		"-address", env.addr, "-storage", env.storage)
+	require.Equal(t, exitOK, code, stderr)
+	require.Contains(t, stderr, "result cache")
+}
+
+func TestSearchWorkspaceReportsACacheHit(t *testing.T) {
+	env := startServer(t)
+	env.seedMain(t, map[string]string{"a.txt": "needle in repo one\n"})
+
+	dir := filepath.Join(t.TempDir(), "ws")
+	code, _, stderr := runCLI(t, "clone", "-storage", env.storage, env.addr, env.relPath, dir)
+	require.Equal(t, exitOK, code, stderr)
+
+	// The first identical search inside a workspace is a miss. The second
+	// hits the server's result cache and is reported on the stderr.
+	code, _, stderr = runCLI(t, "search", "needle", "-C", dir)
+	require.Equal(t, exitOK, code, stderr)
+	require.NotContains(t, stderr, "result cache")
+
+	code, _, stderr = runCLI(t, "search", "needle", "-C", dir)
+	require.Equal(t, exitOK, code, stderr)
+	require.Contains(t, stderr, "result cache")
+}

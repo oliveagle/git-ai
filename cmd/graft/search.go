@@ -182,7 +182,7 @@ func cmdSearchWorkspace(ctx context.Context, out io.Writer, o *options, f *searc
 		return errors.New("search: the backend cannot search code")
 	}
 
-	matches, _, truncated, err := sb.repo.SearchCode(ctx, sdk.SearchOptions{
+	matches, _, truncated, servedFromCache, err := sb.repo.SearchCodeDetailed(ctx, sdk.SearchOptions{
 		Revision:      pick(o.revision, meta.Branch),
 		Query:         query,
 		Regex:         f.regex,
@@ -205,6 +205,9 @@ func cmdSearchWorkspace(ctx context.Context, out io.Writer, o *options, f *searc
 
 	if truncated && o.stderr != nil {
 		fmt.Fprintln(o.stderr, "graft search: results truncated; raise -n or narrow the query")
+	}
+	if servedFromCache && o.stderr != nil {
+		fmt.Fprintln(o.stderr, "graft search: served from the server's result cache")
 	}
 	return nil
 }
@@ -287,6 +290,9 @@ func cmdSearchNamed(ctx context.Context, out io.Writer, o *options, f *searchFla
 		if r.truncated && o.stderr != nil {
 			fmt.Fprintf(o.stderr, "graft search: %s: results truncated; raise -n or narrow the query\n", displayText(r.repoPath))
 		}
+		if r.servedFromCache && o.stderr != nil {
+			fmt.Fprintf(o.stderr, "graft search: %s: served from the server's result cache\n", displayText(r.repoPath))
+		}
 	}
 	if len(failed) > 0 {
 		return fmt.Errorf("%d of %d repositories failed", len(failed), len(repos))
@@ -297,10 +303,11 @@ func cmdSearchNamed(ctx context.Context, out io.Writer, o *options, f *searchFla
 // repoSearchResult is the outcome of one repository of a multi-repository
 // search: the matches when the search succeeded, or the error that stopped it.
 type repoSearchResult struct {
-	repoPath  string
-	matches   []sdk.SearchMatch
-	truncated bool
-	err       error
+	repoPath        string
+	matches         []sdk.SearchMatch
+	truncated       bool
+	servedFromCache bool
+	err             error
 }
 
 // searchRepositories searches the repositories concurrently: every search
@@ -315,7 +322,7 @@ func searchRepositories(ctx context.Context, client *sdk.Client, repos []string,
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			matches, _, truncated, err := client.Repo(repoPath).SearchCode(ctx, sdk.SearchOptions{
+			matches, _, truncated, servedFromCache, err := client.Repo(repoPath).SearchCodeDetailed(ctx, sdk.SearchOptions{
 				Revision:      revision,
 				Query:         query,
 				Regex:         f.regex,
@@ -325,10 +332,11 @@ func searchRepositories(ctx context.Context, client *sdk.Client, repos []string,
 				ContextLines:  f.contextLines,
 			})
 			results[i] = repoSearchResult{
-				repoPath:  repoPath,
-				matches:   matches,
-				truncated: truncated,
-				err:       err,
+				repoPath:        repoPath,
+				matches:         matches,
+				truncated:       truncated,
+				servedFromCache: servedFromCache,
+				err:             err,
 			}
 		}()
 	}
