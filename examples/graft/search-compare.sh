@@ -61,6 +61,14 @@ log() { printf '\n==> %s\n' "$*"; }
 
 shared_token="search-compare-$(date +%s)-${RANDOM}${RANDOM}"
 
+# A non-empty work directory would silently mix stale sockets, repositories
+# and clones into the run — refuse it rather than measure the wrong thing.
+if [ -d "$work" ] && [ -n "$(ls -A "$work" 2>/dev/null)" ]; then
+  echo "search-compare: work directory $work is not empty; pass a fresh one" >&2
+  exit 2
+fi
+
+
 mkdir -p "$work/bin" "$work/repos" "$work/run"
 
 log "Copying binaries into the work directory"

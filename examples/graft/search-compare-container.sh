@@ -56,6 +56,13 @@ if ! file "$rg_path" | rg -q 'static'; then
   exit 1
 fi
 
+# A dirty work directory would silently carry stale sockets, repositories
+# and clones into the run — refuse it rather than compare the wrong thing.
+if [ -d "$work" ] && [ -n "$(ls -A "$work" 2>/dev/null)" ]; then
+  echo "search-compare-container: work directory $work is not empty; pass a fresh one" >&2
+  exit 2
+fi
+
 echo "search-compare-container: image $image, work directory $work (created if absent)"
 mkdir -p "$work"
 
