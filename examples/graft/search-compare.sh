@@ -318,7 +318,7 @@ cross_tier_cold=$(jq -r '.passes[0].duration / 1000000 | floor' "$work/warm-cros
 log "Comparison ($iterations passes, steady state)"
 echo "  local rg on the clone:      median ${local_median} ms"
 echo "  remote direct to gitaly:    median ${direct_median} ms (cold pass ${direct_cold} ms)"
-echo "  remote via cache tier:      median ${tier_median} ms (cold pass ${tier_cold} ms)"
+echo "  remote via cache tier:      median ${tier_median} ms (cold pass ${tier_cold} ms — a replay: the direct arm warmed the shared upstream)"
 echo "  matches in the last pass: $direct_matches (direct), $tier_matches (tier)"
 if [ "$direct_median" -gt 0 ]; then
   ratio=$(jq -cn --argjson d "$local_median" --argjson c "$direct_median" '(($d / $c) * 100 | floor) / 100')
@@ -331,7 +331,7 @@ fi
 
 echo "  --- cross-repo fan-out: two independent repositories, one query ---"
 echo "  remote direct to gitaly:    median ${cross_direct_median} ms (cold pass ${cross_direct_cold} ms, ${cross_direct_matches} matches)"
-echo "  remote via cache tier:      median ${cross_tier_median} ms (cold pass ${cross_tier_cold} ms)"
+echo "  remote via cache tier:      median ${cross_tier_median} ms (cold pass ${cross_tier_cold} ms — a replay: the direct arm warmed the shared upstream)"
 if [ "$cross_direct_median" -gt 0 ] && [ "$direct_median" -gt 0 ]; then
   ratio=$(jq -cn --argjson d "$direct_median" --argjson c "$cross_direct_median" '(($d / $c) * 100 | floor) / 100')
   echo "  direct / cross-repo:  ${ratio}x"
@@ -346,6 +346,11 @@ direct_cache=$(jq -r '.cache_hits // 0' "$work/direct.json")
 tier_cache=$(jq -r '.cache_hits // 0' "$work/tier.json")
 cross_direct_cache=$(jq -r '.cache_hits // 0' "$work/cross-direct.json")
 cross_tier_cache=$(jq -r '.cache_hits // 0' "$work/cross-tier.json")
+direct_first=$(jq -r '[.passes[] | (.first_match_duration // 0)] | map(select(. > 0)) | if length == 0 then "n/a" else sort | .[length/2|floor] / 1000000 | floor | tostring end' "$work/direct.json")
+tier_first=$(jq -r '[.passes[] | (.first_match_duration // 0)] | map(select(. > 0)) | if length == 0 then "n/a" else sort | .[length/2|floor] / 1000000 | floor | tostring end' "$work/tier.json")
+cross_direct_first=$(jq -r '[.passes[] | (.first_match_duration // 0)] | map(select(. > 0)) | if length == 0 then "n/a" else sort | .[length/2|floor] / 1000000 | floor | tostring end' "$work/cross-direct.json")
+cross_tier_first=$(jq -r '[.passes[] | (.first_match_duration // 0)] | map(select(. > 0)) | if length == 0 then "n/a" else sort | .[length/2|floor] / 1000000 | floor | tostring end' "$work/cross-tier.json")
+echo "  first match (median):  direct ${direct_first} ms, tier ${tier_first} ms, cross-repo direct ${cross_direct_first} ms, cross-repo tier ${cross_tier_first} ms"
 echo "  cache hits (last pass): direct ${direct_cache}/1, tier ${tier_cache}/1, cross-repo direct ${cross_direct_cache}/2, cross-repo tier ${cross_tier_cache}/2"
 
 log "Done — work directory kept: $work"
