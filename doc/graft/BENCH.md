@@ -671,6 +671,57 @@ examples/graft/cache-restart-evidence.sh [WORKDIR] [--agents N] [--changes N] [-
 The work directory must not contain spaces. Nothing is written outside it;
 the processes are torn down on exit.
 
+### Search comparison — 2026-11-30 (host)
+
+The first measurement of the development search itself — the `rg` an agent
+runs on a checkout against the same search through Graft, direct to Gitaly
+and through the cache tier. `examples/graft/search-compare.sh` builds a
+fixture (60 files x 150 lines, one `searchme` needle in the first ten files,
+three occurrences each; 30 matches), pushes it through the SSH path, clones
+it for the local arm, warms the two remote arms, then times 7 identical
+passes of the same query, context 3 and the server's default limit. The
+local arm is `rg -F -n -C 3` on the clone, the remote arms are one
+`SearchCode` stream per pass via `graft-bench search`.
+
+| arm | median | matches |
+|---|---:|---:|
+| local ripgrep on the clone | 7 ms | 30 |
+| remote, direct to Gitaly | 10 ms | 30 |
+| remote, through the cache tier | 12 ms | 30 |
+
+The local arm is 0.7x of the direct arm (i.e. local is ~1.4x faster) and the
+tier is 0.83x of the direct arm (the proxy hop costs ~2 ms). The first pass
+of each remote arm is the cold cost (11 ms direct), which includes the
+server-side git grep; the measured passes are warm — the server's result
+cache (32 MiB, 256 entries, keyed on commit/query/flags/paths/limit/context)
+replays the same stream for them.
+
+Two honest limits:
+
+- Host mode, not containerized. The comparison has no container wrapper;
+  the containerized runs in this document are of the landing workload
+  (`dev-compare-container.sh`), not of the search. An isolation-proved
+  search number would need the same treatment.
+- The steady-state numbers do not isolate the result cache. Every pass is a
+  separate stream on a shared dial, so the per-pass time is dominated by the
+  client-side round trip (~10 ms), not by the server-side work: the warm
+  passes do not collapse toward the 2-3 ms a memory replay would give,
+  because the client sees the stream, not the git grep. The cache works —
+  the server-side integration tests force the hit — but it is not visible in
+  this measurement. The honest reading: on a small tree the remote search
+  costs about the local one plus a few milliseconds of hop, and the tier
+  adds ~2 ms on top of that. The gap that matters — no clone, no working
+  tree, no shared index — is a workflow win the benchmark cannot count; the
+  numbers only say the search did not become unaffordable.
+
+```sh
+# Requires: the binaries from _build/bin (make build), git, rg, jq and bash.
+examples/graft/search-compare.sh [WORKDIR] [--files N] [--lines N] [--iterations N] [--context N]
+```
+
+The work directory must not contain spaces. Nothing is written outside it;
+the processes are torn down on exit.
+
 ## What it does
 
 
