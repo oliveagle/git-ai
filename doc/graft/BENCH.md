@@ -678,21 +678,24 @@ runs on a checkout against the same search through Graft, direct to Gitaly
 and through the cache tier. `examples/graft/search-compare.sh` builds a
 fixture (60 files x 150 lines, one `searchme` needle in the first ten files,
 three occurrences each; 30 matches), pushes it through the SSH path, clones
-it for the local arm, warms the two remote arms, then times 7 identical
-passes of the same query, context 3 and the server's default limit. The
-local arm is `rg -F -n -C 3` on the clone, the remote arms are one
-`SearchCode` stream per pass via `graft-bench search`.
+it for the local arm, warms the two remote arms with one cold pass each,
+then times 7 identical passes of the same query, context 3 and the server's
+default limit. The local arm is `rg -F -n -C 3` on the clone, the remote
+arms are one `SearchCode` stream per pass via `graft-bench search`.
 
 | arm | median | matches |
 |---|---:|---:|
 | local ripgrep on the clone | 7 ms | 30 |
-| remote, direct to Gitaly | 10 ms | 30 |
-| remote, through the cache tier | 12 ms | 30 |
+| remote, direct to Gitaly | 11 ms | 30 |
+| remote, through the cache tier | 13 ms | 30 |
 
-The local arm is 0.7x of the direct arm (i.e. local is ~1.4x faster) and the
-tier is 0.83x of the direct arm (the proxy hop costs ~2 ms). The first pass
-of each remote arm is the cold cost (11 ms direct), which includes the
-server-side git grep; the measured passes are warm — the server's result
+The local arm is 0.63x of the direct arm (local ~1.6x faster) and the tier
+is 0.84x of the direct arm (the proxy hop costs ~2 ms). The cold cost is
+the warm-up pass — 15 ms direct, 14 ms tier — taken from the warm-up
+invocation that ran it, never from the measured passes: it is the server
+side of the git grep with the result cache cold. Steady-state medians are
+close to the cold pass because the per-pass cost is dominated by the
+client-side round trip. The measured passes are warm: the server's result
 cache (32 MiB, 256 entries, keyed on commit/query/flags/paths/limit/context)
 replays the same stream for them.
 
@@ -701,7 +704,7 @@ Two honest limits:
 - Host mode. The local arm and the work directory are not isolated by this
   record; a containerized variant of the same comparison exists
   (`search-compare-container.sh`) and is recorded in the containerized
-  record further down — the two agree within ~1 ms.
+  record further down — host and container agree within ~1 ms.
 - The steady-state numbers do not isolate the result cache. Every pass is a
   separate stream on a shared dial, so the per-pass time is dominated by the
   client-side round trip (~10 ms), not by the server-side work: the warm
@@ -724,7 +727,7 @@ the processes are torn down on exit.
 
 ### Search comparison — 2026-11-30 (containerized)
 
-The same host comparison, run in the throwaway container of
+The same comparison, run in the throwaway container of
 `examples/graft/search-compare-container.sh` — the isolation mode of the
 landing comparison, now for the search: no network (`--network=none`), the
 repository mounted read-only, only the work directory writable, the host's
@@ -739,15 +742,17 @@ same warm-up):
 | arm | median | matches |
 |---|---:|---:|
 | local ripgrep on the clone | 6 ms | 30 |
-| remote, direct to Gitaly | 10 ms | 30 |
+| remote, direct to Gitaly | 12 ms | 30 |
 | remote, through the cache tier | 11 ms | 30 |
 
-Local/direct 0.6x, direct/tier 0.9x: the container and the host agree —
-the local arm is ~1.7x faster than the direct arm, and the tier adds ~1 ms
-of proxy hop over the direct path. The same honest limits as the host
-record: the per-pass time is dominated by the client-side stream, so the
-warm result cache is invisible in the measurement, and the absolute
-numbers on this fixture are dominated by fixed per-call costs.
+Local/direct 0.5x, direct/tier 1.09x: the container and the host agree —
+the local arm is roughly 2x faster than the direct arm, and the tier's
+proxy hop is within run-to-run noise of the direct path at this fixture
+size. The cold cost is the warm-up pass: 11 ms direct, 12 ms tier. The same
+honest limits as the host record: the per-pass time is dominated by the
+client-side stream, so the warm result cache is invisible in the
+measurement, and the absolute numbers on this fixture are dominated by
+fixed per-call costs.
 
 ```sh
 # Requires: the binaries from _build/bin, podman, and the image (localhost/laya-eval-ubuntu:24.04).

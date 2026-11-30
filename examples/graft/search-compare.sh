@@ -10,8 +10,9 @@
 #
 # All three arms search the same commit, the same query and the same context
 # lines, so the comparisons are fair. The local arm pays full cost per pass.
-# The remote arms are warmed first — the steady state of the server's result
-# cache — and the cold passes are reported below.
+# The remote arms are warmed first with one cold pass each — the steady state
+# of the server's result cache. The cold pass is reported below, taken from
+# the warm-up invocation that ran it, never from the measured passes.
 #
 # Usage: examples/graft/search-compare.sh [WORKDIR] [--files N] [--lines N]
 #                                          [--iterations N] [--context N]
@@ -173,7 +174,7 @@ log "Workload: $files files x $lines lines, query '$needle', context $context"
 log "Warming the direct arm"
 "$work/bin/graft-bench" search --address "unix:$work/run/gitaly.sock" --token "$shared_token" \
   --repo demo.git --branch main --query "$needle" --context "$context" \
-  --iterations 1 >"$work/warm-direct.json" 2>"$work/warm-direct.log" || {
+  --iterations 1 --format json >"$work/warm-direct.json" 2>"$work/warm-direct.log" || {
   echo "warm-up (direct) failed:" >&2
   cat "$work/warm-direct.log" >&2
   exit 1
@@ -181,7 +182,7 @@ log "Warming the direct arm"
 log "Warming the tier arm"
 "$work/bin/graft-bench" search --address "unix:$work/run/cache.sock" --token "$shared_token" \
   --repo demo.git --branch main --query "$needle" --context "$context" \
-  --iterations 1 >"$work/warm-tier.json" 2>"$work/warm-tier.log" || {
+  --iterations 1 --format json >"$work/warm-tier.json" 2>"$work/warm-tier.log" || {
   echo "warm-up (tier) failed:" >&2
   cat "$work/warm-tier.log" >&2
   exit 1
@@ -207,7 +208,7 @@ log "ARM B: remote, direct to gitaly"
   exit 1
 }
 direct_median=$(jq -r '.median_duration / 1000000 | floor' "$work/direct.json")
-direct_cold=$(jq -r '.passes[0].duration / 1000000 | floor' "$work/direct.json")
+direct_cold=$(jq -r '.passes[0].duration / 1000000 | floor' "$work/warm-direct.json")
 direct_matches=$(jq -r '.matches' "$work/direct.json")
 
 log "ARM C: remote, through the cache tier"
@@ -220,11 +221,12 @@ log "ARM C: remote, through the cache tier"
 }
 tier_median=$(jq -r '.median_duration / 1000000 | floor' "$work/tier.json")
 tier_matches=$(jq -r '.matches' "$work/tier.json")
+tier_cold=$(jq -r '.passes[0].duration / 1000000 | floor' "$work/warm-tier.json")
 
 log "Comparison ($iterations passes, steady state)"
 echo "  local rg on the clone:      median ${local_median} ms"
-echo "  remote direct to gitaly:    median ${direct_median} ms (first pass ${direct_cold} ms)"
-echo "  remote via cache tier:      median ${tier_median} ms"
+echo "  remote direct to gitaly:    median ${direct_median} ms (cold pass ${direct_cold} ms)"
+echo "  remote via cache tier:      median ${tier_median} ms (cold pass ${tier_cold} ms)"
 echo "  matches in the last pass: $direct_matches (direct), $tier_matches (tier)"
 if [ "$direct_median" -gt 0 ]; then
   ratio=$(jq -cn --argjson d "$local_median" --argjson c "$direct_median" '(($d / $c) * 100 | floor) / 100')
