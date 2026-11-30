@@ -5,8 +5,11 @@
 # The ladder is the size axis of the search comparison: the fixture is built
 # at the size given, the comparison runs exactly as the single-size
 # examples/graft/search-compare.sh runs it (local ripgrep on a clone against
-# direct-to-Gitaly and the cache tier, cross-repo fan-out skipped), and one
-# summary line per size is printed at the end.
+# direct-to-Gitaly and the cache tier, cross-repo fan-out skipped), and a
+# summary table per size is printed at the end: local rg, remote direct
+# (median and cold pass), remote tier, the local / direct ratio, and the
+# warm median of both remote arms — the median of the passes after the
+# first, the steady state a repeated query pays.
 #
 # The default ladder covers the sizes the deployment cares about — 5k, 1w, 5w
 # and 100w lines, with 50w and 10w as intermediates — so the whole range is
@@ -68,14 +71,17 @@ for size in "${size_list[@]}"; do
   tier_median=$(printf '%s\n' "$out" | rg -o 'remote via cache tier:.*median [0-9]+ ms' | rg -o '[0-9]+')
   ratio=$(printf '%s\n' "$out" | rg -o 'local / remote direct:.*x' | rg -o '[0-9.]+x' || true)
   cold=$(printf '%s\n' "$out" | rg -o 'remote direct to gitaly:.*cold pass [0-9]+ ms' | rg -o 'cold pass [0-9]+ ms' || true)
-  rows+=("$size|$local_median|$direct_median|$tier_median|$ratio|$cold")
+
+  direct_warm=$(jq -r '(.warm_median_duration // 0) / 1000000 | floor' "$size_work/direct.json")
+  tier_warm=$(jq -r '(.warm_median_duration // 0) / 1000000 | floor' "$size_work/tier.json")
+  rows+=("$size|$local_median|$direct_median|$tier_median|$ratio|$cold|$direct_warm|$tier_warm")
 done
 
 log "Ladder summary"
-printf '%-10s %-12s %-14s %-14s %-12s %-12s\n' "size (lines)" "local rg" "remote direct" "remote tier" "local / direct" "cold direct"
+printf '%-10s %-12s %-14s %-14s %-12s %-12s %-14s %-14s\n' "size (lines)" "local rg" "remote direct" "remote tier" "local / direct" "cold direct" "warm direct" "warm tier"
 for row in "${rows[@]}"; do
-  IFS='|' read -r s lm dm tm ratio cold <<< "$row"
-  printf '%-10s %-12s %-14s %-14s %-12s %-12s\n' "$s" "${lm:-n/a} ms" "${dm:-n/a} ms" "${tm:-n/a} ms" "${ratio:-n/a}" "${cold:-n/a}"
+  IFS='|' read -r s lm dm tm ratio cold direct_warm tier_warm <<< "$row"
+  printf '%-10s %-12s %-14s %-14s %-12s %-12s %-14s %-14s\n' "$s" "${lm:-n/a} ms" "${dm:-n/a} ms" "${tm:-n/a} ms" "${ratio:-n/a}" "${cold:-n/a}" "${direct_warm:-n/a} ms" "${tier_warm:-n/a} ms"
 done
 
 log "Done — work directory kept: $work"

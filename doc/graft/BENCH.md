@@ -643,6 +643,56 @@ the tier's reads and seed act are unchanged in kind. The network lock costs
 nothing — the whole comparison ran with no network and no host filesystem
 visibility.
 
+### The 20 x 10-change record — both seeds
+
+Two fresh containerized runs at the head of the branch, `dev-compare-container.sh`, seed 7
+and seed 13, 20 agents x 10 changes (200 changes per arm per phase), `--network=none`,
+the same isolation and defaults as the records above.
+
+Seed 7 (2026-12-01):
+
+- Phase 1 (consistency, conflict-rate 0): the local arm landed **151/200** (49 failed at
+  the default 20-attempt budget — 2,114 attempts, 14.00 per landed change, 64.6 s) against
+  the remote arm's **200/200** at 1.00 attempts — 5.7 s. The two trees differ — the local
+  one is missing the 49 changes it never landed (`c5dd9af…`); the remote one is the
+  complete tree.
+- Phase 2 (contention, conflict-rate 0.25, 0.225 observed): the local arm landed
+  **130/200** (70 failed) at 1,695 attempts (13.04 per landed change) — 54.6 s — against
+  the remote arm's **155/200** (45 failed, all planned conflicts) at 155 attempts
+  (1.00 per landed change) — 5.3 s. The two trees differ — as under contention, the race for
+  the shared file is timing.
+- Phase 3 (reads): the tier served the development read at a median of **2 ms against 9 ms
+  direct Gitaly (4.5x)**, `hit_rate 0.833`, `object_hits 780`, `tree_hits 5`.
+- Phase 3b (the seed act): the snapshot wrote **179 objects** (10,256 bytes, 0 missing);
+  a fresh seeded tier served the read at **3 ms** with `seeded_objects 179`,
+  `object_misses 0`, `seed_corrupt 0`.
+
+Seed 13 (2026-12-01):
+
+- Phase 1 (consistency, conflict-rate 0): the local arm landed **159/200** (41 failed at
+  the default 20-attempt budget — 2,129 attempts, 13.39 per landed change, 65.9 s) against
+  the remote arm's **200/200** — 1.00 attempts, ~5 s. The two trees differ — the local one
+  is missing the 41 changes it never landed (`de3a986…`). The remote arm lands the same
+  tree at both seeds — `7306560e…` — which is expected at conflict-rate 0: the change plan
+  at rate 0 is identical for every seed (no shared file; every change is its own file),
+  so the consistency phase is deliberately race-free across seeds.
+- Phase 2 (contention, conflict-rate 0.25, 0.225 observed): the local arm landed
+  **130/200** (70 failed) at 1,719 attempts (13.22 per landed change) — 66.3 s — against
+  the remote arm's **158/200** (42 failed, all planned conflicts) at 158 attempts
+  (1.00 per landed change) — 5.4 s.
+- Phase 3 (reads): the tier served the development read at a median of **3 ms against 6 ms
+  direct Gitaly (2x)**, 159 objects, 2,822 bytes.
+- Phase 3b (the seed act): the snapshot wrote **182 objects** (10,437 bytes, 0 missing);
+  a fresh seeded tier served the read at **4 ms** with `seeded_objects 182`,
+  `object_misses 0`, `seed_corrupt 0`.
+
+The shape is the same at this scale as at the 20 x 5 scale: the classic arm loses 41-49
+changes per consistency phase at the default budget (81-80% landed), the remote arm lands
+the complete tree, and the tier reads 2-4.5x faster — the steady-state accounting is
+unchanged. At 200 changes the classic arm's contention loss grows (70 of 200 at both
+seeds, 0.225 observed), as the branch is contended harder, but the remote arm's loss is
+still exactly the planned conflicts.
+
 ### The reliability ablation — the retry budget
 
 `--max-attempts 100` makes the classic path converge in the consistency phase
@@ -940,6 +990,13 @@ The honest reading:
 - The ladder shows the result cache doing exactly what it is built to do:
   after one cold pass, every later pass is a replay, at every size.
 
+The steady-state rows of the table are the honest use of the new
+`warm_median_duration` field of `graft-bench search`: the median of the
+passes after the first one — the number a repeated identical query pays
+once the first pass has paid the round trip — reported in the table
+(`warm median`) and in the JSON alongside `median_duration`, which
+still covers the whole set of passes.
+
 ```sh
 # Requires: the binaries from _build/bin (make build), git, rg, jq and bash.
 examples/graft/search-ladder.sh /tmp/ladder [--sizes N,N,...] [--iterations N] [--context N]
@@ -951,6 +1008,67 @@ examples/graft/search-ladder-container.sh /tmp/ladder-container [--sizes N,N,...
 The work directory must not contain spaces. Nothing is written outside the work
 directory; the processes are torn down on exit. Pass `--sizes` to choose the
 ladder: the default is 5k, 1w, 5w, 10w, 50w and 100w lines.
+
+### Search ladder — 2026-12-01 (host, head of branch)
+
+A fresh host ladder at the head of the branch, after the warm-median
+report landed: `examples/graft/search-ladder.sh`, the same six sizes as the
+2026-11-30 record (5k, 1w, 5w, 10w, 50w and 100w lines), one throwaway work
+directory per size, five measured passes each, same fixture shape, needle and
+context. The warm columns are the new `warm_median_duration` report — the
+median of the passes after the first — read from the per-size JSON.
+
+| size (lines) | 5000 | 10000 | 50000 | 100000 | 500000 | 1000000 |
+|---|---:|---:|---:|---:|---:|---:|
+| local rg (median) | 7 | 8 | 7 | 8 | 9 | 11 |
+| remote direct (median, cold) | 3 (36) | 3 (39) | 3 (44) | 3 (45) | 3 (47) | 4 (91) |
+| remote tier (median) | 5 | 4 | 4 | 3 | 4 | 5 |
+| warm direct | 3 | 3 | 3 | 3 | 3 | 4 |
+| warm tier | 5 | 4 | 4 | 3 | 4 | 5 |
+
+The record agrees with the 2026-11-30 record in kind and nearly in the
+numbers: steady-state medians flat at 3-4 ms direct, 3-5 ms through the tier,
+and the cold pass growing slowly — 36-47 ms at 5k-500k lines, 91 ms at 1M.
+The warm-median columns separate the first pass from the rest exactly as the
+field is built to: the first pass pays the round trip, the rest pay ~1 ms
+less, and the spread between the two is noise.
+
+### Search ladder — 2026-12-01 (containerized, head of branch)
+
+The same six sizes in the throwaway container — one container per size,
+`--network=none`, the repository read-only, the work directory writable, the
+host's static ripgrep mounted read-only — at the head of the branch after
+the warm-median report landed. This time the verification at the head is
+the full ladder, not a smoke check.
+
+Fresh per-size JSON (median, cold pass — the warm-up pass — and warm median
+of the passes after the first):
+
+| size (lines) | direct med | direct cold | direct warm | tier med | tier warm |
+|---|---:|---:|---:|---:|---:|
+| 5000 | 3 | 38 | 3 | 4 | 4 |
+| 10000 | 3 | 44 | 3 | 3 | 3 |
+| 50000 | 3 | 39 | 3 | 5 | 5 |
+| 100000 | 3 | 46 | 3 | 4 | 4 |
+| 500000 | 3 | 63 | 3 | 4 | 4 |
+| 1000000 | 3 | 77 | 3 | 5 | 5 |
+
+The record agrees with the host 2026-12-01 record and with the 2026-11-30
+record in kind, and differs only in the expected place: the cold pass is
+smaller here — 38-77 ms against the host's 36-91 ms — which is the same
+band (the 2026-11-30 containerized record shows 34-81 ms); the steady-state
+medians are identical (3 ms direct, 3-5 ms tier). The cold pass is the
+size-sensitive number: it grows from ~38 ms at 5k lines to ~77 ms at 1M
+lines, about 2x, dominated by the git-grep and the blob contexts, not by
+the tree. The tier's warm median equals its steady-state median exactly at
+every size: every measured pass is a replay of a server-side result replay
+(the tier warm-up already ran against an upstream whose result cache was
+warmed by the direct arm), so the first pass pays nothing extra either.
+
+(The local ripgrep arm is not carried in this fresh record's JSON; the
+2026-11-30 containerized record carries 6/6/7/7/8/9 ms at these sizes.)
+
+
 
 
 

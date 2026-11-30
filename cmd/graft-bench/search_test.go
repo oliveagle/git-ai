@@ -54,6 +54,7 @@ func TestRunSearchMeasuresTheBranch(t *testing.T) {
 		MinDuration int64 `json:"min_duration"`
 		MaxDuration int64 `json:"max_duration"`
 		Median      int64 `json:"median_duration"`
+		WarmMedian  int64 `json:"warm_median_duration"`
 		Matches     int   `json:"matches"`
 		CacheHits   int   `json:"cache_hits"`
 	}
@@ -71,6 +72,7 @@ func TestRunSearchMeasuresTheBranch(t *testing.T) {
 	}
 	require.LessOrEqual(t, got.MinDuration, got.Median)
 	require.LessOrEqual(t, got.Median, got.MaxDuration)
+	require.Equal(t, int64(got.Passes[1].Duration), got.WarmMedian, "with two passes the warm median is the second pass")
 	require.False(t, got.Passes[0].ServedFromCache, "the first pass must be computed, not replayed")
 	require.True(t, got.Passes[1].ServedFromCache, "the repeated pass must replay from the result cache")
 	require.Equal(t, 1, got.CacheHits, "cache_hits is the last pass's cache hits")
@@ -202,4 +204,52 @@ func TestParseRepos(t *testing.T) {
 	require.Equal(t, []string{"a", "b", "c"}, parseRepos(reposList{"a,b", "c,a"}))
 	require.Equal(t, []string{"a", "b"}, parseRepos(reposList{"a", "b", "a"}))
 	require.Empty(t, parseRepos(reposList{"", " , "}))
+}
+
+// TestWarmMedianIsTheMedianAfterTheFirstPass checks the steady-state helper:
+// the median of the passes after the first, and zero with no pass beyond
+// the first.
+func TestWarmMedianIsTheMedianAfterTheFirstPass(t *testing.T) {
+	passes := []searchPass{
+		{Duration: 9 * time.Second},
+		{Duration: 3 * time.Second},
+		{Duration: 1 * time.Second},
+		{Duration: 5 * time.Second},
+	}
+	require.Equal(t, 3*time.Second, warmMedian(passes))
+	require.Equal(t, time.Duration(0), warmMedian(passes[:1]), "no pass beyond the first reports zero")
+}
+
+// TestSearchTableReportsTheWarmMedian checks the table output: with more than
+// one pass it reports the median of the passes after the first one, with one
+// pass it omits the row.
+func TestSearchTableReportsTheWarmMedian(t *testing.T) {
+	res := &SearchResult{
+		Branch:       "main",
+		Tip:          "0",
+		Query:        "q",
+		ContextLines: 0,
+		Iterations:   4,
+		Passes: []searchPass{
+			{Duration: 9 * time.Second, Matches: 1},
+			{Duration: 3 * time.Second, Matches: 1},
+			{Duration: 1 * time.Second, Matches: 1},
+			{Duration: 5 * time.Second, Matches: 1},
+		},
+		MinDuration:    time.Second,
+		MaxDuration:    9 * time.Second,
+		MedianDuration: 4 * time.Second,
+		Matches:        1,
+	}
+	var buf strings.Builder
+	require.NoError(t, writeSearchResultTable(&buf, res))
+	out := buf.String()
+	require.Contains(t, out, "warm median")
+	require.Contains(t, out, "3s")
+
+	res.Iterations = 1
+	res.Passes = res.Passes[:1]
+	buf.Reset()
+	require.NoError(t, writeSearchResultTable(&buf, res))
+	require.NotContains(t, buf.String(), "warm median")
 }

@@ -470,6 +470,7 @@ func writeSearchResultJSON(w io.Writer, res *SearchResult) error {
 		MinDuration    time.Duration `json:"min_duration"`
 		MaxDuration    time.Duration `json:"max_duration"`
 		MedianDuration time.Duration `json:"median_duration"`
+		WarmMedian     time.Duration `json:"warm_median_duration,omitempty"`
 		Matches        int           `json:"matches"`
 		MatchesPerRepo []int         `json:"matches_per_repo,omitempty"`
 		CacheHits      int           `json:"cache_hits,omitempty"`
@@ -486,6 +487,7 @@ func writeSearchResultJSON(w io.Writer, res *SearchResult) error {
 		MinDuration:    res.MinDuration,
 		MaxDuration:    res.MaxDuration,
 		MedianDuration: res.MedianDuration,
+		WarmMedian:     warmMedian(res.Passes),
 		Matches:        res.Matches,
 		MatchesPerRepo: res.MatchesPerRepo,
 		CacheHits:      res.CacheHits,
@@ -552,6 +554,9 @@ func writeSearchResultTable(w io.Writer, res *SearchResult) error {
 	fmt.Fprintf(tw, "min\t%s\n", res.MinDuration.Round(time.Millisecond))
 	fmt.Fprintf(tw, "median\t%s\n", res.MedianDuration.Round(time.Millisecond))
 	fmt.Fprintf(tw, "max\t%s\n", res.MaxDuration.Round(time.Millisecond))
+	if len(res.Passes) > 1 {
+		fmt.Fprintf(tw, "warm median\t%s\n", warmMedian(res.Passes).Round(time.Millisecond))
+	}
 	for i, p := range res.Passes {
 		fmt.Fprintf(tw, "pass %d\t%s (%d matches%s)\n", i+1, p.Duration.Round(time.Millisecond), p.Matches, truncatedSuffix(p.Truncated))
 	}
@@ -589,4 +594,19 @@ func truncatedSuffix(truncated bool) string {
 		return ", truncated"
 	}
 	return ""
+}
+
+// warmMedian returns the median duration of the passes after the first one —
+// the steady state a repeated identical query pays once the first pass has
+// paid the round trip. It returns zero when there is no pass beyond the first.
+func warmMedian(passes []searchPass) time.Duration {
+	if len(passes) < 2 {
+		return 0
+	}
+	vals := make([]time.Duration, 0, len(passes)-1)
+	for _, p := range passes[1:] {
+		vals = append(vals, p.Duration)
+	}
+	sort.Slice(vals, func(i, j int) bool { return vals[i] < vals[j] })
+	return vals[len(vals)/2]
 }
