@@ -698,10 +698,10 @@ replays the same stream for them.
 
 Two honest limits:
 
-- Host mode, not containerized. The comparison has no container wrapper;
-  the containerized runs in this document are of the landing workload
-  (`dev-compare-container.sh`), not of the search. An isolation-proved
-  search number would need the same treatment.
+- Host mode. The local arm and the work directory are not isolated by this
+  record; a containerized variant of the same comparison exists
+  (`search-compare-container.sh`) and is recorded in the containerized
+  record further down — the two agree within ~1 ms.
 - The steady-state numbers do not isolate the result cache. Every pass is a
   separate stream on a shared dial, so the per-pass time is dominated by the
   client-side round trip (~10 ms), not by the server-side work: the warm
@@ -721,6 +721,40 @@ examples/graft/search-compare.sh [WORKDIR] [--files N] [--lines N] [--iterations
 
 The work directory must not contain spaces. Nothing is written outside it;
 the processes are torn down on exit.
+
+### Search comparison — 2026-11-30 (containerized)
+
+The same host comparison, run in the throwaway container of
+`examples/graft/search-compare-container.sh` — the isolation mode of the
+landing comparison, now for the search: no network (`--network=none`), the
+repository mounted read-only, only the work directory writable, the host's
+git configuration invisible. The base image ships no ripgrep, so the host's
+static ripgrep is mounted read-only at `/usr/local/bin/rg`; the Graft
+binaries come from `_build/bin` copied into the work directory, the same as
+the host run. The local arm is offline-only; nothing leaves the container.
+
+Same fixture (60 files x 150 lines, query `searchme`, context 3, 7 passes,
+same warm-up):
+
+| arm | median | matches |
+|---|---:|---:|
+| local ripgrep on the clone | 6 ms | 30 |
+| remote, direct to Gitaly | 10 ms | 30 |
+| remote, through the cache tier | 11 ms | 30 |
+
+Local/direct 0.6x, direct/tier 0.9x: the container and the host agree —
+the local arm is ~1.7x faster than the direct arm, and the tier adds ~1 ms
+of proxy hop over the direct path. The same honest limits as the host
+record: the per-pass time is dominated by the client-side stream, so the
+warm result cache is invisible in the measurement, and the absolute
+numbers on this fixture are dominated by fixed per-call costs.
+
+```sh
+# Requires: the binaries from _build/bin, podman, and the image (localhost/laya-eval-ubuntu:24.04).
+examples/graft/search-compare-container.sh [WORKDIR] [--files N] [--lines N] [--iterations N] [--context N] [--image IMAGE]
+```
+
+The work directory is kept after the run; nothing is written outside it.
 
 ## What it does
 
