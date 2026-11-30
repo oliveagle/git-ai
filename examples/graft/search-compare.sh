@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# search-compare: a fair local-vs-remote code-search comparison.
+#
+# ARM A "rg"     — the classic workflow: ripgrep on a plain clone of the
+#                  branch (what an agent does when it has a checkout).
+# ARM B "direct" — the same search through graft-bench search at the same
+#                  commit, direct to gitaly.
+# ARM C "tier"   — the same search, through the graft-cache tier (the proxy
+#                  hop a remote workflow pays).
+#
+# All three arms search the same commit, the same query and the same context
+# lines, so the comparisons are fair. The local arm pays full cost per pass.
+# The remote arms are warmed first — the steady state of the server's result
+# cache — and the cold passes are reported below.
+#
+# Usage: examples/graft/search-compare.sh [WORKDIR] [--files N] [--lines N]
+#                                          [--iterations N] [--context N]
+#
+# Requires: the binaries from _build/bin (make build), git, rg, jq and bash.
+# Nothing is written outside the work directory.
+
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+files=60
+lines=150
+iterations=5
+context=3
+work=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --files) files="$2"; shift 2 ;;
+    --lines) lines="$2"; shift 2 ;;
+    --iterations) iterations="$2"; shift 2 ;;
+    --context) context="$2"; shift 2 ;;
+    --*) echo "search-compare: unknown argument: $1" >&2; exit 2 ;;
+    *) [[ -z "$work" ]] && work="$1" || { echo "search-compare: too many arguments: '$1'" >&2; exit 2; }; shift ;;
+  esac
+done
+[ -z "$work" ] && work="$(mktemp -d)"
+
+for binary in gitaly gitaly-ssh graft graft-cache graft-bench; do
+  if [ ! -x "$repo_root/_build/bin/$binary" ]; then
+    echo "search-compare: binary missing or not executable: $repo_root/_build/bin/$binary" >&2
+    echo "search-compare: run 'make build' in $repo_root first" >&2
+    exit 1
+  fi
+done
+for tool in rg git jq; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "search-compare: required tool not found: $tool" >&2
+    exit 1
+  fi
+done
+
+log() { printf '\n==> %s\n' "$*"; }
+
+shared_token="search-compare-$(date +%s)-${RANDOM}${RANDOM}"
+
+mkdir -p "$work/bin" "$work/repos" "$work/run"
+
+log "Copying binaries into the work directory"
+for binary in gitaly gitaly-ssh graft graft-cache graft-bench; do
+  cp "$repo_root/_build/bin/$binary" "$work/bin/$binary"
+done
+
+cat > "$work/config.toml" <<CONFIG
+bin_dir = "$work/bin"
+socket_path = "$work/run/gitaly.sock"
+runtime_dir = "$work/run"
+
+[auth]
+token = "$shared_token"
+
+[[storage]]
+name = "default"
+path = "$work/repos"
+
+[graft]
+standalone = true
+CONFIG
+
+cleanup() {
+  for pid in ${cache_pid:-} ${gitaly_pid:-}; do
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
+  done
+}
+trap cleanup EXIT
+
+wait_for_socket() {
+  local socket="$1"
+  for _ in $(seq 100); do
+    [ -S "$socket" ] && return 0
+    sleep 0.1
+  done
+  echo "socket $socket did not appear" >&2
+  return 1
+}
+
+log "Starting the standalone Gitaly"
+"$work/bin/gitaly" serve "$work/config.toml" >"$work/gitaly.log" 2>&1 &
+gitaly_pid=$!
+wait_for_socket "$work/run/gitaly.sock"
+
+log "Starting the graft-cache daemon tier"
+"$work/bin/graft-cache" \
+  --listen "unix:$work/run/cache.sock" \
+  --upstream "unix:$work/run/gitaly.sock" \
+  --tier daemon \
+  --max-bytes 268435456 \
+  --token "$shared_token" >"$work/cache.log" 2>&1 &
+cache_pid=$!
+wait_for_socket "$work/run/cache.sock"
+
+log "Creating the demo repository"
+GRAFT_ADDRESS="unix:$work/run/gitaly.sock" GRAFT_STORAGE=default GRAFT_TOKEN="$shared_token" \
+  "$work/bin/graft" repo create demo.git >"$work/create.log" 2>&1
+
+log "Building the fixture in a bare working tree ($files files x $lines lines)"
+fixture_dir="$work/fixture"
+mkdir -p "$fixture_dir"
+cd "$fixture_dir"
+git init --quiet --initial-branch main .
+
+needle=searchme
+filler="$(printf 'x%.0s' {1..70})"
+for i in $(seq 1 "$files"); do
+  out="src-$i.txt"
+  : > "$out"
+  for j in $(seq 1 "$lines"); do
+    # A shared needle in the first 10 files, three times each.
+    if [ "$i" -le 10 ] && { [ "$j" -eq 1 ] || [ "$j" -eq 50 ] || [ "$j" -eq 100 ]; }; then
+      printf 'line %05d: %s %s\n' "$j" "$needle" "$filler" >> "$out"
+    else
+      printf 'line %05d: %s\n' "$j" "$filler" >> "$out"
+    fi
+  done
+done
+
+git config user.name "search-compare" &&
+  git config user.email "search-compare@localhost" &&
+  git add '*.txt' &&
+  git commit --quiet --no-gpg-sign -m "search-compare fixture"
+
+push_payload="{\"repository\":{\"storageName\":\"default\",\"relativePath\":\"demo.git\",\"glRepository\":\"graft:default/demo.git\"},\"glId\":\"search-compare\",\"glUsername\":\"search-compare\",\"glRepository\":\"graft:default/demo.git\"}"
+GITALY_ADDRESS="unix:$work/run/gitaly.sock" \
+  GITALY_PAYLOAD="$push_payload" \
+  GIT_SSH_COMMAND="$work/bin/gitaly-ssh receive-pack" \
+  GITALY_TOKEN="$shared_token" \
+  git push --quiet git@localhost:graft/push.git main:refs/heads/main 2>"$work/push.log" || {
+    echo "search-compare: push failed:" >&2
+    cat "$work/push.log" >&2
+    exit 1
+  }
+
+log "Cloning the fixture for the local arm"
+clone_dir="$work/clone"
+payload='{"repository":{"storageName":"default","relativePath":"demo.git","glRepository":"graft:default/demo.git"}}'
+GITALY_ADDRESS="unix:$work/run/gitaly.sock" \
+  GITALY_PAYLOAD="$payload" \
+  GIT_SSH_COMMAND="$work/bin/gitaly-ssh upload-pack" \
+  GITALY_TOKEN="$shared_token" \
+  git clone --quiet --branch main git@localhost:graft/push.git "$clone_dir" 2>"$work/clone.log"
+cd "$clone_dir"
+
+log "Workload: $files files x $lines lines, query '$needle', context $context"
+
+# Warm the remote arms first: the first pass pays the round trip and the
+# server-side result cache. The steady state is what is measured.
+log "Warming the direct arm"
+"$work/bin/graft-bench" search --address "unix:$work/run/gitaly.sock" --token "$shared_token" \
+  --repo demo.git --branch main --query "$needle" --context "$context" \
+  --iterations 1 >"$work/warm-direct.json" 2>"$work/warm-direct.log" || {
+  echo "warm-up (direct) failed:" >&2
+  cat "$work/warm-direct.log" >&2
+  exit 1
+}
+log "Warming the tier arm"
+"$work/bin/graft-bench" search --address "unix:$work/run/cache.sock" --token "$shared_token" \
+  --repo demo.git --branch main --query "$needle" --context "$context" \
+  --iterations 1 >"$work/warm-tier.json" 2>"$work/warm-tier.log" || {
+  echo "warm-up (tier) failed:" >&2
+  cat "$work/warm-tier.log" >&2
+  exit 1
+}
+
+log "ARM A: local ripgrep on the clone"
+local_ms=()
+for _ in $(seq 1 "$iterations"); do
+  start=$(date +%s%N)
+  rg --color=never --no-heading -F -n -C "$context" "$needle" . >/dev/null 2>&1 || true
+  end=$(date +%s%N)
+  local_ms+=("$(( (end - start) / 1000000 ))")
+done
+IFS=$'\n' local_sorted=($(printf '%s\n' "${local_ms[@]}" | sort -n)); unset IFS
+local_median="${local_sorted[$((iterations / 2))]}"
+
+log "ARM B: remote, direct to gitaly"
+"$work/bin/graft-bench" search --address "unix:$work/run/gitaly.sock" --token "$shared_token" \
+  --repo demo.git --branch main --query "$needle" --context "$context" \
+  --iterations "$iterations" --format json >"$work/direct.json" 2>"$work/direct.log" || {
+  echo "direct arm failed:" >&2
+  cat "$work/direct.log" >&2
+  exit 1
+}
+direct_median=$(jq -r '.median_duration / 1000000 | floor' "$work/direct.json")
+direct_cold=$(jq -r '.passes[0].duration / 1000000 | floor' "$work/direct.json")
+direct_matches=$(jq -r '.matches' "$work/direct.json")
+
+log "ARM C: remote, through the cache tier"
+"$work/bin/graft-bench" search --address "unix:$work/run/cache.sock" --token "$shared_token" \
+  --repo demo.git --branch main --query "$needle" --context "$context" \
+  --iterations "$iterations" --format json >"$work/tier.json" 2>"$work/tier.log" || {
+  echo "tier arm failed:" >&2
+  cat "$work/tier.log" >&2
+  exit 1
+}
+tier_median=$(jq -r '.median_duration / 1000000 | floor' "$work/tier.json")
+tier_matches=$(jq -r '.matches' "$work/tier.json")
+
+log "Comparison ($iterations passes, steady state)"
+echo "  local rg on the clone:      median ${local_median} ms"
+echo "  remote direct to gitaly:    median ${direct_median} ms (first pass ${direct_cold} ms)"
+echo "  remote via cache tier:      median ${tier_median} ms"
+echo "  matches in the last pass: $direct_matches (direct), $tier_matches (tier)"
+if [ "$direct_median" -gt 0 ]; then
+  ratio=$(jq -cn --argjson d "$local_median" --argjson c "$direct_median" '(($d / $c) * 100 | floor) / 100')
+  echo "  local / remote direct: ${ratio}x"
+fi
+if [ "$tier_median" -gt 0 ] && [ "$direct_median" -gt 0 ]; then
+  ratio=$(jq -cn --argjson d "$direct_median" --argjson c "$tier_median" '(($d / $c) * 100 | floor) / 100')
+  echo "  direct / tier: ${ratio}x (the proxy hop)"
+fi
+
+log "Done — work directory kept: $work"
