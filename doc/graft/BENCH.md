@@ -756,6 +756,10 @@ examples/graft/search-compare-container.sh [WORKDIR] [--files N] [--lines N] [--
 
 The work directory is kept after the run; nothing is written outside it.
 
+A larger fixture (100 files x 400 lines, 4.4x the rows of the record above, same needle,
+6 passes, same warm-up) shows the same shape: local 7 ms, direct 13 ms, tier
+14 ms (local/direct 0.53x, direct/tier 0.92x).
+
 ## What it does
 
 
