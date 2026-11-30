@@ -123,7 +123,7 @@ func (s *server) SearchCode(req *gitalypb.SearchCodeRequest, stream gitalypb.Sea
 
 	var (
 		records   = bufio.NewReaderSize(cmd, 64*1024)
-		files     = newContextReader(searchCtx, repo, commitID.String(), paths, contextLines)
+		files     = newContextReader(searchCtx, repo, commitID.String(), contextLines)
 		pending   []*gitalypb.SearchCodeResponse_Match
 		pendingSz int
 		count     int

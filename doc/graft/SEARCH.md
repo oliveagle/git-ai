@@ -52,8 +52,8 @@ Behavior:
 - Context lines are not read from git grep. With `--null`, git separates match
   lines and context lines the same way, so they cannot be told apart. The
   server reads the blob of each file that has a match instead (one file at a
-  time, through the object reader) and takes the lines around the match from
-  it.
+  time and one pass per match for a very large blob) and takes the lines
+  around the match from it.
 
 Errors:
 
@@ -202,11 +202,15 @@ identical call.
   that runs out of time returns partial results with `truncated` set. The
   result cache covers complete results; it keeps a search fast when the same
   commit is searched repeatedly, with the same options.
-- For context lines, the server reads the whole blob of each file with a match
-  into memory. A very large text file with a match costs its full size in
-  memory for the duration of that file. It also lists the blobs of the searched
-  paths (the whole tree when a path has a glob character) once per call.
-  Memory per call has no bound other than these sizes and the time budget.
+- For context lines, the server reads each matched blob whole (at most 8 MiB)
+  into memory, so a file with many matches costs one read of its blob. A blob
+  larger than 8 MiB is streamed one pass per match, keeping only the window
+  of the lines around the match: a very large text file with a match costs the
+  lines in that window in memory instead of its size, at the cost of one
+  pass over the blob per match. Only the blobs of files that matched are read;
+  the tree itself is never listed. Memory per call has no bound other than the
+  matched files (whole blobs capped at 8 MiB each, plus one window per match
+  in a larger blob) and the time budget.
 - A line longer than 4 KiB is cut, so the part of the line that matched may not
   be in the returned text.
 - Submodules are not searched, and Git LFS pointer files are searched as the

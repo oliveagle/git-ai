@@ -152,132 +152,269 @@ func unexpectedEOF(err error) error {
 	return err
 }
 
-// contextReader provides the lines surrounding a match. It loads the blobs of the commit lazily,
-// one file at a time, because git grep does not report context in an unambiguous format.
+// wholeBlobLimit is the largest blob read whole for context lines. A larger
+// blob is streamed, one pass per match, keeping only the window around the
+// match: the memory per large file is bounded by 2*contextLines+1 lines (and
+// one line in flight) instead of by the size of the blob.
+const wholeBlobLimit = 8 << 20
+
+// contextReader provides the lines surrounding a match.
+//
+// The blob for a matched file is read lazily, one file at a time, so that a
+// search over a large tree never walks the tree. Only the blobs of files that
+// actually matched are read, and a file matched many times costs one read of
+// its blob.
 type contextReader struct {
 	ctx          context.Context
 	repo         *localrepo.Repo
 	commitID     string
-	paths        []string
 	contextLines int
 
-	blobs      map[string]git.ObjectID
-	haveBlobs  bool
-	cachedPath string
-	haveCache  bool
-	lines      [][]byte
+	sessions map[string]*fileSession
 }
 
-func newContextReader(ctx context.Context, repo *localrepo.Repo, commitID string, paths []string, contextLines int) *contextReader {
+// fileSession is the per-file context state: the blob identity, its size, and
+// the loaded lines of a small blob kept whole.
+type fileSession struct {
+	oid   git.ObjectID
+	size  int64
+	whole bool
+	lines [][]byte
+}
+
+// newContextReader returns a context reader that keeps at most contextLines
+// lines before and after each match.
+func newContextReader(ctx context.Context, repo *localrepo.Repo, commitID string, contextLines int) *contextReader {
 	return &contextReader{
 		ctx:          ctx,
 		repo:         repo,
 		commitID:     commitID,
-		paths:        paths,
 		contextLines: contextLines,
+		sessions:     make(map[string]*fileSession),
 	}
 }
 
-// surrounding returns the preceding and following lines of the given 1-based line of a file.
+// surrounding returns the preceding and following lines of the given 1-based
+// line of a file. A file with no blob in the tree — one that moved between the
+// grep and the read — has no context.
 func (r *contextReader) surrounding(filePath string, lineNumber int) ([][]byte, [][]byte, error) {
 	if r.contextLines == 0 {
 		return nil, nil, nil
 	}
 
-	if !r.haveCache || r.cachedPath != filePath {
-		if err := r.load(filePath); err != nil {
-			return nil, nil, err
-		}
+	session, err := r.sessionFor(filePath)
+	if err != nil {
+		return nil, nil, err
 	}
-
-	if lineNumber < 1 || lineNumber > len(r.lines) {
+	if session == nil {
 		return nil, nil, nil
 	}
 
-	// Context lines are cut like match lines, so that the size of a match stays bounded.
 	var before, after [][]byte
-	for i := max(1, lineNumber-r.contextLines); i < lineNumber; i++ {
-		before = append(before, truncateLine(r.lines[i-1], maxLineBytes))
+	switch {
+	case session.whole:
+		before, after = keepingFromWhole(session.lines, lineNumber, r.contextLines)
+	default:
+		before, after, err = r.streamContext(session, lineNumber)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
-	for i := lineNumber + 1; i <= min(len(r.lines), lineNumber+r.contextLines); i++ {
-		after = append(after, truncateLine(r.lines[i-1], maxLineBytes))
-	}
-
+	before = truncateLines(before, maxLineBytes)
+	after = truncateLines(after, maxLineBytes)
 	return before, after, nil
 }
 
-func (r *contextReader) load(filePath string) error {
-	if !r.haveBlobs {
-		if err := r.loadBlobIDs(); err != nil {
-			return err
-		}
+// sessionFor resolves the blob of the file, loading its lines when the blob is
+// small enough to keep whole. A path with no blob in the tree has no session.
+func (r *contextReader) sessionFor(filePath string) (*fileSession, error) {
+	if session, ok := r.sessions[filePath]; ok {
+		return session, nil
 	}
 
-	r.cachedPath = filePath
-	r.haveCache = true
-	r.lines = nil
-
-	oid, ok := r.blobs[filePath]
-	if !ok {
-		return nil
-	}
-
-	data, err := r.repo.ReadObject(r.ctx, oid)
+	oid, ok, err := r.resolveBlob(filePath)
 	if err != nil {
-		return fmt.Errorf("reading blob of %q: %w", filePath, err)
+		return nil, err
+	}
+	if !ok {
+		r.sessions[filePath] = nil
+		return nil, nil
 	}
 
-	lines := bytes.Split(data, []byte("\n"))
-	if len(lines) > 0 && len(lines[len(lines)-1]) == 0 {
-		lines = lines[:len(lines)-1]
+	var size int64
+	size, err = r.blobSize(oid)
+	if err != nil {
+		return nil, fmt.Errorf("reading size of blob of %q: %w", filePath, err)
 	}
-	r.lines = lines
 
-	return nil
+	session := &fileSession{oid: oid, size: size}
+	if size <= wholeBlobLimit {
+		data, err := r.repo.ReadObject(r.ctx, oid)
+		if err != nil {
+			return nil, fmt.Errorf("reading blob of %q: %w", filePath, err)
+		}
+		session.whole = true
+		session.lines = splitBlob(data)
+	}
+
+	r.sessions[filePath] = session
+	return session, nil
 }
 
-// loadBlobIDs maps the paths of all blobs matched by the search paths to their object IDs.
-//
-// git grep matches the search paths as pathspecs, with glob patterns, but git ls-tree matches
-// them as literal prefixes only. When a search path contains a glob character, the whole tree is
-// listed instead, so that every file git grep may report has its blob.
-func (r *contextReader) loadBlobIDs() error {
-	paths := r.paths
-	for _, p := range paths {
-		if strings.ContainsAny(p, `*?[\`) {
-			paths = nil
-			break
-		}
-	}
-
+// resolveBlob maps the path to its blob object ID by listing that single path:
+// only the blobs of files that matched are read, never the tree. ok is false
+// when the path is not a blob in the tree.
+func (r *contextReader) resolveBlob(filePath string) (oid git.ObjectID, ok bool, err error) {
 	var stdout bytes.Buffer
 	if err := r.repo.ExecAndWait(r.ctx,
 		gitcmd.Command{
 			Name:        "ls-tree",
-			Flags:       []gitcmd.Option{gitcmd.Flag{Name: "-r"}, gitcmd.Flag{Name: "-z"}},
+			Flags:       []gitcmd.Option{gitcmd.Flag{Name: "-z"}},
 			Args:        []string{r.commitID},
-			PostSepArgs: paths,
+			PostSepArgs: []string{filePath},
 		},
 		gitcmd.WithStdout(&stdout),
 	); err != nil {
-		return fmt.Errorf("listing blobs: %w", err)
+		return "", false, fmt.Errorf("listing blob of %q: %w", filePath, err)
 	}
 
-	r.blobs = make(map[string]git.ObjectID)
 	for _, entry := range bytes.Split(stdout.Bytes(), []byte{0}) {
-		meta, filePath, ok := bytes.Cut(entry, []byte("\t"))
-		if !ok {
+		meta, path, valid := bytes.Cut(entry, []byte("\t"))
+		if !valid || string(path) != filePath {
 			continue
 		}
-
 		fields := strings.Fields(string(meta))
 		if len(fields) != 3 || fields[1] != "blob" {
 			continue
 		}
-
-		r.blobs[string(filePath)] = git.ObjectID(fields[2])
+		return git.ObjectID(fields[2]), true, nil
 	}
-	r.haveBlobs = true
+	return "", false, nil
+}
 
-	return nil
+// blobSize resolves the size of a blob.
+func (r *contextReader) blobSize(oid git.ObjectID) (int64, error) {
+	info, err := r.repo.ReadObjectInfo(r.ctx, oid.Revision())
+	if err != nil {
+		return 0, err
+	}
+	return info.Size, nil
+}
+
+// streamContext returns the lines of the blob of the file within the window of
+// [lineNumber-contextLines, lineNumber+contextLines]. The blob is streamed
+// through cat-file, one pass per match, keeping only the window lines: a very
+// large text file with a match costs the bytes it has read, not the size of
+// the blob, in memory. The process is drained to EOF so the writer never
+// blocks on a full pipe; the counting loop is O(the size of the blob).
+func (r *contextReader) streamContext(session *fileSession, lineNumber int) ([][]byte, [][]byte, error) {
+	ctx := r.ctx
+	cmd, err := r.repo.Exec(ctx,
+		gitcmd.Command{
+			Name: "cat-file",
+			Args: []string{"blob", session.oid.String()},
+		},
+		gitcmd.WithSetupStdout(),
+	)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading blob of %q: %w", session.oid, err)
+	}
+	defer func() { _ = cmd.Wait() }()
+
+	wstart := max(1, lineNumber-r.contextLines)
+	wend := lineNumber + r.contextLines
+
+	before, after := [][]byte{}, [][]byte{}
+	lineNum := 0
+	br := bufio.NewReaderSize(cmd, 64*1024)
+	for {
+		line, last, err := readCappedLineEOF(br, maxLineBytes)
+		if err != nil {
+			// Drain the stream so that the command can exit before Wait returns.
+			_, _ = io.Copy(io.Discard, br)
+			return nil, nil, fmt.Errorf("reading blob of %q: %w", session.oid, err)
+		}
+		lineNum++
+		if lineNum >= wstart && lineNum <= wend {
+			if lineNum < lineNumber {
+				before = append(before, line)
+			} else if lineNum > lineNumber {
+				after = append(after, line)
+			}
+		}
+		if last {
+			break
+		}
+	}
+	return before, after, nil
+}
+
+// keepingFromWhole returns the context lines of the given line from the lines
+// of a whole-blob session. Lines that are not part of the window are absent,
+// as with the streaming path.
+func keepingFromWhole(lines [][]byte, lineNumber, contextLines int) ([][]byte, [][]byte) {
+	if lineNumber < 1 || lineNumber > len(lines) {
+		return nil, nil
+	}
+	before, after := [][]byte{}, [][]byte{}
+	for i := max(1, lineNumber-contextLines); i < lineNumber; i++ {
+		before = append(before, lines[i-1])
+	}
+	for i := lineNumber + 1; i <= min(len(lines), lineNumber+contextLines); i++ {
+		after = append(after, lines[i-1])
+	}
+	return before, after
+}
+
+// splitBlob splits a blob into lines, dropping the empty segment that follows
+// a trailing newline — a final line without a newline is kept.
+func splitBlob(data []byte) [][]byte {
+	lines := bytes.Split(data, []byte("\n"))
+	if len(lines) > 0 && len(lines[len(lines)-1]) == 0 {
+		lines = lines[:len(lines)-1]
+	}
+	return lines
+}
+
+// truncateLines cuts each line to limit bytes, like a match line is cut.
+func truncateLines(lines [][]byte, limit int) [][]byte {
+	if lines == nil {
+		return nil
+	}
+	out := make([][]byte, 0, len(lines))
+	for _, line := range lines {
+		out = append(out, truncateLine(line, limit))
+	}
+	return out
+}
+
+// readCappedLineStream reads one line from r, discarding the part beyond limit,
+// and without requiring the line to end with a newline: a final line that is
+// not terminated is returned whole. The last return of a stream is signalled
+// by the last bool.
+func readCappedLineEOF(r *bufio.Reader, limit int) (line []byte, last bool, err error) {
+	for {
+		chunk, err := r.ReadSlice('\n')
+		data := chunk
+		if err == nil {
+			data = chunk[:len(chunk)-1]
+		}
+		if room := limit + 1 - len(line); room > 0 {
+			line = append(line, data[:min(room, len(data))]...)
+		}
+
+		switch {
+		case err == nil:
+			if line == nil {
+				line = []byte{}
+			}
+			return line, false, nil
+		case errors.Is(err, bufio.ErrBufferFull):
+			continue
+		case errors.Is(err, io.EOF):
+			return line, true, nil
+		default:
+			return nil, false, err
+		}
+	}
 }
