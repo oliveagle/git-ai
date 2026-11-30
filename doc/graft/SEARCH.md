@@ -259,7 +259,11 @@ runs in a throwaway container with no network and a read-only repository.
 The search workload itself (one query, one commit, N passes, the same options)
 is measured by `graft-bench search`, and the comparison is driven by
 `examples/graft/search-compare.sh` (host) and
-`examples/graft/search-compare-container.sh` (container).
+`examples/graft/search-compare-container.sh` (container). The size axis
+of the same comparison is driven by `examples/graft/search-ladder.sh` and
+`examples/graft/search-ladder-container.sh`, which run the ladder (5k, 1w,
+5w, 10w, 50w and 100w lines by default) and print one summary line per size —
+`--sizes N,N,...` chooses the ladder.
 
 The bench also reports the server's result cache: each pass's JSON carries
 `served_from_cache` (and, in '--repos' mode, one per repository), and the

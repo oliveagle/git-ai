@@ -7,7 +7,9 @@
 #   - the work directory mount read-write (everything the run writes),
 #   - the image's git, jq, curl and bash (the host's git configuration never leaks),
 #   - no graft installation of its own (the binaries are copied from
-#     _build/bin into the work directory).
+#     _build/bin into the work directory),
+#   - no network (--network=none): nothing leaves the container
+#     (no registries, no DNS, no connections out).
 #
 # This is the isolation mode of the comparison: same workload, same server,
 # same container, and a clean filesystem boundary. The host never sees the
@@ -56,7 +58,7 @@ mkdir -p "$work"
 
 # The repository is mounted read-only; only the work directory is writable.
 run_exit=0
-podman run --rm \
+podman run --rm --network=none \
   --volume "$repo_root:/repo:ro" \
   --volume "$work:/work" \
   "$image" \
