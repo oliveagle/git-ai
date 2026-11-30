@@ -133,10 +133,11 @@ func TestRunSearchWithReposMeasuresEveryRepo(t *testing.T) {
 			Matches    int           `json:"matches"`
 			FirstMatch time.Duration `json:"first_match_duration"`
 			Repos      []struct {
-				Name            string `json:"name"`
-				CommitID        string `json:"commit_id"`
-				Matches         int    `json:"matches"`
-				ServedFromCache bool   `json:"served_from_cache"`
+				Name            string        `json:"name"`
+				CommitID        string        `json:"commit_id"`
+				Matches         int           `json:"matches"`
+				ServedFromCache bool          `json:"served_from_cache"`
+				FirstMatch      time.Duration `json:"first_match_duration"`
 			} `json:"repos"`
 		} `json:"passes"`
 	}
@@ -157,6 +158,7 @@ func TestRunSearchWithReposMeasuresEveryRepo(t *testing.T) {
 		for _, r := range p.Repos {
 			require.Greater(t, r.Matches, 0, "every repository must match the query")
 			require.NotEmpty(t, r.CommitID)
+			require.Greater(t, r.FirstMatch, time.Duration(0), "each repository reports its first match")
 			total += r.Matches
 		}
 		require.Greater(t, p.FirstMatch, time.Duration(0), "a pass with matches reports a first match")

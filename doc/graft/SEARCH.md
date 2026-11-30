@@ -273,7 +273,9 @@ steady-state warm passes report the replay, not the absence of a replay.
 `graft-bench search --repos` measures the cross-repository fan-out: one pass
 per N repositories, one concurrent `SearchCode` stream per repository, the
 wall time of the fan-out, the summed match count and the per-repository
-detail. Results are not merged — each pass carries one match count per
-repository — and nothing is combined, which is the honest shape of the
-fan-out. The measurement is recorded in the cross-repo section of
+detail. Each pass carries one match count, one first-match latency
+and one cache signal per repository, so the slowest repository of the
+fan-out is visible rather than flattened into the wall time. Results are
+not merged — no matches are combined across repositories — and nothing
+else is combined either, which is the honest shape of the fan-out. The measurement is recorded in the cross-repo section of
 [BENCH.md](BENCH.md#cross-repo-search-comparison--2026-11-30-host-and-containerized).

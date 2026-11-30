@@ -86,6 +86,9 @@ type repoPass struct {
 	Matches         int
 	Truncated       bool
 	ServedFromCache bool
+	// FirstMatch is how long the first match took to arrive, measured
+	// from the start of the pass. Zero when the pass produced no match.
+	FirstMatch time.Duration
 }
 
 // SearchResult is the result of "graft-bench search".
@@ -430,6 +433,7 @@ func searchFanOut(ctx context.Context, handles []repoHandle, tips []string, quer
 			Matches:         o.matches,
 			Truncated:       o.truncated,
 			ServedFromCache: o.fromCache,
+			FirstMatch:      o.firstMatch,
 		})
 	}
 	return pass, nil
@@ -437,11 +441,12 @@ func searchFanOut(ctx context.Context, handles []repoHandle, tips []string, quer
 
 func writeSearchResultJSON(w io.Writer, res *SearchResult) error {
 	type repoPassJSON struct {
-		Name            string `json:"name"`
-		CommitID        string `json:"commit_id"`
-		Matches         int    `json:"matches"`
-		Truncated       bool   `json:"truncated"`
-		ServedFromCache bool   `json:"served_from_cache,omitempty"`
+		Name            string        `json:"name"`
+		CommitID        string        `json:"commit_id"`
+		Matches         int           `json:"matches"`
+		Truncated       bool          `json:"truncated"`
+		ServedFromCache bool          `json:"served_from_cache,omitempty"`
+		FirstMatch      time.Duration `json:"first_match_duration,omitempty"`
 	}
 	type passJSON struct {
 		Duration        time.Duration  `json:"duration"`
@@ -501,6 +506,7 @@ func writeSearchResultJSON(w io.Writer, res *SearchResult) error {
 				Matches:         r.Matches,
 				Truncated:       r.Truncated,
 				ServedFromCache: r.ServedFromCache,
+				FirstMatch:      r.FirstMatch,
 			})
 		}
 		out.Passes = append(out.Passes, pj)
