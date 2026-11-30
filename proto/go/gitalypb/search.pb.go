@@ -142,9 +142,13 @@ type SearchCodeResponse struct {
 	Matches []*SearchCodeResponse_Match `protobuf:"bytes,2,rep,name=matches,proto3" json:"matches,omitempty"`
 	// truncated is set on the last message when results were cut at
 	// max_results or by the server's time budget.
-	Truncated     bool `protobuf:"varint,3,opt,name=truncated,proto3" json:"truncated,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Truncated bool `protobuf:"varint,3,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	// served_from_cache is true when the results were replayed from
+	// the server's in-memory cache rather than recomputed. Only set on the
+	// first message.
+	ServedFromCache bool `protobuf:"varint,4,opt,name=served_from_cache,json=servedFromCache,proto3" json:"served_from_cache,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SearchCodeResponse) Reset() {
@@ -194,6 +198,13 @@ func (x *SearchCodeResponse) GetMatches() []*SearchCodeResponse_Match {
 func (x *SearchCodeResponse) GetTruncated() bool {
 	if x != nil {
 		return x.Truncated
+	}
+	return false
+}
+
+func (x *SearchCodeResponse) GetServedFromCache() bool {
+	if x != nil {
+		return x.ServedFromCache
 	}
 	return false
 }
@@ -297,11 +308,12 @@ const file_search_proto_rawDesc = "" +
 	"\x05paths\x18\x06 \x03(\fR\x05paths\x12\x1f\n" +
 	"\vmax_results\x18\a \x01(\rR\n" +
 	"maxResults\x12#\n" +
-	"\rcontext_lines\x18\b \x01(\rR\fcontextLines\"\xb0\x02\n" +
+	"\rcontext_lines\x18\b \x01(\rR\fcontextLines\"\xdc\x02\n" +
 	"\x12SearchCodeResponse\x12\x1b\n" +
 	"\tcommit_id\x18\x01 \x01(\tR\bcommitId\x12:\n" +
 	"\amatches\x18\x02 \x03(\v2 .gitaly.SearchCodeResponse.MatchR\amatches\x12\x1c\n" +
-	"\ttruncated\x18\x03 \x01(\bR\ttruncated\x1a\xa2\x01\n" +
+	"\ttruncated\x18\x03 \x01(\bR\ttruncated\x12*\n" +
+	"\x11served_from_cache\x18\x04 \x01(\bR\x0fservedFromCache\x1a\xa2\x01\n" +
 	"\x05Match\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\fR\x04path\x12\x1f\n" +
 	"\vline_number\x18\x02 \x01(\x05R\n" +

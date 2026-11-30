@@ -68,28 +68,37 @@ type SearchMatch struct {
 // It fails with InvalidArgument for invalid options or an invalid regular
 // expression, and with NotFound when the revision does not name a commit.
 func (r *Repo) SearchCode(ctx context.Context, opts SearchOptions) (matches []SearchMatch, commitID string, truncated bool, err error) {
+	matches, commitID, truncated, _, err = r.SearchCodeDetailed(ctx, opts)
+	return matches, commitID, truncated, err
+}
+
+// SearchCodeDetailed is SearchCode with one extra fact: servedFromCache, true when the
+// server replayed the result from its in-memory cache rather than recomputing it.
+// The two results are identical in every other respect.
+func (r *Repo) SearchCodeDetailed(ctx context.Context, opts SearchOptions) (matches []SearchMatch, commitID string, truncated bool, servedFromCache bool, err error) {
 	req, err := opts.request(r.repository())
 	if err != nil {
-		return nil, "", false, err
+		return nil, "", false, false, err
 	}
 
 	stream, err := gitalypb.NewSearchServiceClient(r.client.conn).SearchCode(ctx, req)
 	if err != nil {
-		return nil, "", false, err
+		return nil, "", false, false, err
 	}
 
 	for {
 		msg, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
-			return matches, commitID, truncated, nil
+			return matches, commitID, truncated, servedFromCache, nil
 		}
 		if err != nil {
-			return nil, "", false, err
+			return nil, "", false, false, err
 		}
 
 		if commitID == "" {
 			commitID = msg.GetCommitId()
 		}
+		servedFromCache = servedFromCache || msg.GetServedFromCache()
 		truncated = truncated || msg.GetTruncated()
 
 		for _, m := range msg.GetMatches() {

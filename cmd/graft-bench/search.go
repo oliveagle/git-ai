@@ -70,14 +70,19 @@ type searchPass struct {
 	CommitID  string // single-repo mode only
 	Truncated bool
 	Repos     []repoPass // multi-repo mode only
+	// ServedFromCache is true when the pass was served by the server's
+	// in-memory result cache. Single-repo mode only, so a table row can
+	// distinguish a replayed pass from a recomputed one.
+	ServedFromCache bool
 }
 
 // repoPass is the per-repository detail of one multi-repo pass.
 type repoPass struct {
-	Name      string
-	CommitID  string
-	Matches   int
-	Truncated bool
+	Name            string
+	CommitID        string
+	Matches         int
+	Truncated       bool
+	ServedFromCache bool
 }
 
 // SearchResult is the result of "graft-bench search".
@@ -111,6 +116,9 @@ type SearchResult struct {
 	// MatchesPerRepo, in the order of Repos, is the last pass' per-repo
 	// match count. Multi-repo mode only.
 	MatchesPerRepo []int `json:"matches_per_repo,omitempty"`
+	// CacheHits is the number of repositories served from the server's
+	// in-memory result cache in the last pass.
+	CacheHits int `json:"cache_hits,omitempty"`
 }
 
 // runSearch implements "graft-bench search --address ADDR --repo REPO --branch B --query Q",
@@ -242,6 +250,7 @@ func runSearchWorkload(ctx context.Context, handles []repoHandle, branch, query 
 	passes := make([]searchPass, 0, iterations)
 	var matches int
 	var matchesPerRepo []int
+	var cacheHits int
 	for i := 0; i < iterations; i++ {
 		pass, err := searchFanOut(ctx, handles, tips, query, regex, caseSensitive, contextLines, limit)
 		if err != nil {
@@ -250,6 +259,12 @@ func runSearchWorkload(ctx context.Context, handles []repoHandle, branch, query 
 		passes = append(passes, pass)
 		matches = pass.Matches
 		matchesPerRepo = repoMatches(pass.Repos)
+		cacheHits = repoCacheHits(pass.Repos)
+		if len(handles) == 1 {
+			if pass.ServedFromCache {
+				cacheHits = 1
+			}
+		}
 	}
 
 	durations := make([]time.Duration, 0, len(passes))
@@ -268,6 +283,7 @@ func runSearchWorkload(ctx context.Context, handles []repoHandle, branch, query 
 		MaxDuration:    durations[len(durations)-1],
 		MedianDuration: durations[len(durations)/2],
 		Matches:        matches,
+		CacheHits:      cacheHits,
 	}
 	if len(handles) == 1 {
 		res.Tip = tips[0]
@@ -293,6 +309,19 @@ func repoMatches(detail []repoPass) []int {
 		out[i] = r.Matches
 	}
 	return out
+}
+
+// repoCacheHits counts the repositories of a pass that were served by the
+// server's in-memory result cache. Single-repo passes carry no per-repo
+// detail and report no hits here; the single-repo cache flag lives on the pass.
+func repoCacheHits(detail []repoPass) int {
+	n := 0
+	for _, r := range detail {
+		if r.ServedFromCache {
+			n++
+		}
+	}
+	return n
 }
 
 // resolveTips resolves the branch to a commit in every repository. The
@@ -328,6 +357,7 @@ func searchFanOut(ctx context.Context, handles []repoHandle, tips []string, quer
 		commitID  string
 		matches   int
 		truncated bool
+		fromCache bool
 		err       error
 	}
 	start := time.Now()
@@ -338,7 +368,7 @@ func searchFanOut(ctx context.Context, handles []repoHandle, tips []string, quer
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			matches, commitID, truncated, err := h.Repo.SearchCode(ctx, sdk.SearchOptions{
+			matches, commitID, truncated, fromCache, err := h.Repo.SearchCodeDetailed(ctx, sdk.SearchOptions{
 				Revision:      tips[i],
 				Query:         query,
 				Regex:         regex,
@@ -353,6 +383,7 @@ func searchFanOut(ctx context.Context, handles []repoHandle, tips []string, quer
 			outcomes[i].commitID = commitID
 			outcomes[i].matches = len(matches)
 			outcomes[i].truncated = truncated
+			outcomes[i].fromCache = fromCache
 		}()
 	}
 	wg.Wait()
@@ -370,13 +401,15 @@ func searchFanOut(ctx context.Context, handles []repoHandle, tips []string, quer
 		}
 		if len(handles) == 1 {
 			pass.CommitID = o.commitID
+			pass.ServedFromCache = o.fromCache
 			continue
 		}
 		pass.Repos = append(pass.Repos, repoPass{
-			Name:      handles[i].Name,
-			CommitID:  o.commitID,
-			Matches:   o.matches,
-			Truncated: o.truncated,
+			Name:            handles[i].Name,
+			CommitID:        o.commitID,
+			Matches:         o.matches,
+			Truncated:       o.truncated,
+			ServedFromCache: o.fromCache,
 		})
 	}
 	return pass, nil
@@ -384,17 +417,19 @@ func searchFanOut(ctx context.Context, handles []repoHandle, tips []string, quer
 
 func writeSearchResultJSON(w io.Writer, res *SearchResult) error {
 	type repoPassJSON struct {
-		Name      string `json:"name"`
-		CommitID  string `json:"commit_id"`
-		Matches   int    `json:"matches"`
-		Truncated bool   `json:"truncated"`
+		Name            string `json:"name"`
+		CommitID        string `json:"commit_id"`
+		Matches         int    `json:"matches"`
+		Truncated       bool   `json:"truncated"`
+		ServedFromCache bool   `json:"served_from_cache,omitempty"`
 	}
 	type passJSON struct {
-		Duration  time.Duration  `json:"duration"`
-		Matches   int            `json:"matches"`
-		CommitID  string         `json:"commit_id,omitempty"`
-		Truncated bool           `json:"truncated"`
-		Repos     []repoPassJSON `json:"repos,omitempty"`
+		Duration        time.Duration  `json:"duration"`
+		Matches         int            `json:"matches"`
+		CommitID        string         `json:"commit_id,omitempty"`
+		Truncated       bool           `json:"truncated"`
+		ServedFromCache bool           `json:"served_from_cache,omitempty"`
+		Repos           []repoPassJSON `json:"repos,omitempty"`
 	}
 	type output struct {
 		Branch         string        `json:"branch"`
@@ -411,6 +446,7 @@ func writeSearchResultJSON(w io.Writer, res *SearchResult) error {
 		MedianDuration time.Duration `json:"median_duration"`
 		Matches        int           `json:"matches"`
 		MatchesPerRepo []int         `json:"matches_per_repo,omitempty"`
+		CacheHits      int           `json:"cache_hits,omitempty"`
 	}
 	out := output{
 		Branch:         res.Branch,
@@ -426,20 +462,23 @@ func writeSearchResultJSON(w io.Writer, res *SearchResult) error {
 		MedianDuration: res.MedianDuration,
 		Matches:        res.Matches,
 		MatchesPerRepo: res.MatchesPerRepo,
+		CacheHits:      res.CacheHits,
 	}
 	for _, p := range res.Passes {
 		pj := passJSON{
-			Duration:  p.Duration,
-			Matches:   p.Matches,
-			CommitID:  p.CommitID,
-			Truncated: p.Truncated,
+			Duration:        p.Duration,
+			Matches:         p.Matches,
+			CommitID:        p.CommitID,
+			Truncated:       p.Truncated,
+			ServedFromCache: p.ServedFromCache,
 		}
 		for _, r := range p.Repos {
 			pj.Repos = append(pj.Repos, repoPassJSON{
-				Name:      r.Name,
-				CommitID:  r.CommitID,
-				Matches:   r.Matches,
-				Truncated: r.Truncated,
+				Name:            r.Name,
+				CommitID:        r.CommitID,
+				Matches:         r.Matches,
+				Truncated:       r.Truncated,
+				ServedFromCache: r.ServedFromCache,
 			})
 		}
 		out.Passes = append(out.Passes, pj)
@@ -470,6 +509,16 @@ func writeSearchResultTable(w io.Writer, res *SearchResult) error {
 		fmt.Fprintf(tw, "matches\t%d\n", res.Matches)
 	} else {
 		fmt.Fprintf(tw, "matches\t%d (%s)\n", res.Matches, matchesBreakdown(res))
+	}
+
+	if len(res.Repos) == 0 {
+		if res.CacheHits == 1 {
+			fmt.Fprintf(tw, "cache\thit\n")
+		} else {
+			fmt.Fprintf(tw, "cache\tmiss\n")
+		}
+	} else {
+		fmt.Fprintf(tw, "cache\t%d of %d served from cache (last pass)\n", res.CacheHits, len(res.Repos))
 	}
 	fmt.Fprintf(tw, "min\t%s\n", res.MinDuration.Round(time.Millisecond))
 	fmt.Fprintf(tw, "median\t%s\n", res.MedianDuration.Round(time.Millisecond))

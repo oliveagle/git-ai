@@ -341,4 +341,11 @@ if [ "$cross_tier_median" -gt 0 ] && [ "$cross_direct_median" -gt 0 ]; then
   echo "  direct / tier (cross-repo):  ${ratio}x"
 fi
 
+
+direct_cache=$(jq -r '.cache_hits // 0' "$work/direct.json")
+tier_cache=$(jq -r '.cache_hits // 0' "$work/tier.json")
+cross_direct_cache=$(jq -r '.cache_hits // 0' "$work/cross-direct.json")
+cross_tier_cache=$(jq -r '.cache_hits // 0' "$work/cross-tier.json")
+echo "  cache hits (last pass): direct ${direct_cache}/1, tier ${tier_cache}/1, cross-repo direct ${cross_direct_cache}/2, cross-repo tier ${cross_tier_cache}/2"
+
 log "Done — work directory kept: $work"

@@ -830,6 +830,11 @@ workflow difference this record does not count: no clone, no working tree,
 and the fan-out costs one stream per repository at the same order of
 magnitude.
 
+The result cache is no longer invisible in this record, though the
+milliseconds still do not prove it: the JSON now carries a `cache_hits`
+field and a per-repository `served_from_cache`, so a replayed steady
+state is distinguishable from a recompute without reading the timing.
+
 One artifact to note: both remote arms share the same upstream Gitaly, so the tier warm-up runs against an already warm result cache — its "cold" figure is a replay of the direct arm's warm-up, not a cold git-grep. The direct warm-up is the true cold figure.
 
 The honest reading: a two-repository search fan-out costs roughly the

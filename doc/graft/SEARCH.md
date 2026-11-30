@@ -26,7 +26,9 @@ Code: `internal/gitaly/service/search` (server), `sdk/search.go` (SDK),
 Each `SearchCodeResponse` carries a batch of `Match` messages: `path`,
 `line_number` (1-based), `line` (the matching line without its newline),
 `preceding_lines` and `following_lines`. `commit_id`, the resolved commit, is
-set on the first message only. `truncated` is set on the last message when the
+set on the first message only. `served_from_cache` is set on the first
+message when the results were replayed from the server's in-memory cache
+rather than recomputed. `truncated` is set on the last message when the
 results were cut short.
 
 Behavior:
@@ -98,9 +100,11 @@ type SearchMatch struct {
 }
 
 func (r *Repo) SearchCode(ctx context.Context, opts SearchOptions) (matches []SearchMatch, commitID string, truncated bool, err error)
+
+func (r *Repo) SearchCodeDetailed(ctx context.Context, opts SearchOptions) (matches []SearchMatch, commitID string, truncated bool, servedFromCache bool, err error)
 ```
 
-`SearchCode` collects the whole stream. `Revision` and `Query` are required;
+`SearchCode` collects the whole stream; `SearchCodeDetailed` returns the same result with one extra fact: `servedFromCache`, true when the server replayed the result from its in-memory cache rather than recomputing it. `SearchCode` delegates to `SearchCodeDetailed` and drops that flag. `Revision` and `Query` are required;
 the SDK checks the query length and the ranges of `MaxResults` and
 `ContextLines` before it calls the server. As in the RPC, `CaseSensitive` is
 false by default, so matching is case-insensitive unless it is set. `Path` and
@@ -189,7 +193,8 @@ identical call.
 - The cache key is content-based, not repository-based: the same commit
   reached through two repositories shares its result.
 - A cached result replays the exact same stream: same batches, the commit ID
-  on the first message, the truncated flag on the last one.
+  and the served_from_cache flag on the first message, the truncated flag on the
+  last one.
 - A cached entry replays only its own exact options: changing the limit, the
   context lines, the paths or the flags is a new lookup, never a replay of a
   shorter result.
@@ -231,16 +236,22 @@ direct to Gitaly and through the cache tier — is recorded in
 and [BENCH.md](BENCH.md#search-comparison--2026-11-30-containerized) (the
 containerized record, 2026-11-30). On the small fixture, the local arm is
 ~1.5-2x faster than the remote arms; the tier's proxy hop is within run-to-run
-noise. The records also state what they do not show: the steady-state passes
-do not isolate the result cache (a per-pass measurement is dominated by the
-client-side stream, not by the server-side git grep), and the containerized
-record runs in a throwaway container with no network and a read-only
-repository.
+noise. The records do not isolate the result cache by duration: a per-pass measurement is dominated by the
+client-side stream, not by the server-side git grep. They do carry the server's cache signal —
+each pass reports `served_from_cache`, and the table prints a cache row —
+so a warm pass reads as a replay, not as a recompute. The containerized record
+runs in a throwaway container with no network and a read-only repository.
 
 The search workload itself (one query, one commit, N passes, the same options)
 is measured by `graft-bench search`, and the comparison is driven by
 `examples/graft/search-compare.sh` (host) and
 `examples/graft/search-compare-container.sh` (container).
+
+The bench also reports the server's result cache: each pass's JSON carries
+`served_from_cache` (and, in '--repos' mode, one per repository), and the
+table carries a `cache` row. That makes the result cache visible in the
+measurement — the steady-state warm passes report the replay, not the absence
+of a replay.
 
 `graft-bench search --repos` measures the cross-repository fan-out: one pass
 per N repositories, one concurrent `SearchCode` stream per repository, the

@@ -46,13 +46,15 @@ func TestRunSearchMeasuresTheBranch(t *testing.T) {
 		Query      string `json:"query"`
 		Iterations int    `json:"iterations"`
 		Passes     []struct {
-			Duration time.Duration `json:"duration"`
-			Matches  int           `json:"matches"`
+			Duration        time.Duration `json:"duration"`
+			Matches         int           `json:"matches"`
+			ServedFromCache bool          `json:"served_from_cache"`
 		} `json:"passes"`
 		MinDuration int64 `json:"min_duration"`
 		MaxDuration int64 `json:"max_duration"`
 		Median      int64 `json:"median_duration"`
 		Matches     int   `json:"matches"`
+		CacheHits   int   `json:"cache_hits"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(stdout.String()), &got))
 	require.Equal(t, "bench-search", got.Branch)
@@ -67,6 +69,9 @@ func TestRunSearchMeasuresTheBranch(t *testing.T) {
 	}
 	require.LessOrEqual(t, got.MinDuration, got.Median)
 	require.LessOrEqual(t, got.Median, got.MaxDuration)
+	require.False(t, got.Passes[0].ServedFromCache, "the first pass must be computed, not replayed")
+	require.True(t, got.Passes[1].ServedFromCache, "the repeated pass must replay from the result cache")
+	require.Equal(t, 1, got.CacheHits, "cache_hits is the last pass's cache hits")
 }
 
 // TestRunSearchRequiresTheRequiredFlags checks the flag validation, as the
@@ -120,13 +125,15 @@ func TestRunSearchWithReposMeasuresEveryRepo(t *testing.T) {
 		Query          string   `json:"query"`
 		Matches        int      `json:"matches"`
 		MatchesPerRepo []int    `json:"matches_per_repo"`
+		CacheHits      int      `json:"cache_hits"`
 		Passes         []struct {
 			Duration time.Duration `json:"duration"`
 			Matches  int           `json:"matches"`
 			Repos    []struct {
-				Name     string `json:"name"`
-				CommitID string `json:"commit_id"`
-				Matches  int    `json:"matches"`
+				Name            string `json:"name"`
+				CommitID        string `json:"commit_id"`
+				Matches         int    `json:"matches"`
+				ServedFromCache bool   `json:"served_from_cache"`
 			} `json:"repos"`
 		} `json:"passes"`
 	}
@@ -156,6 +163,13 @@ func TestRunSearchWithReposMeasuresEveryRepo(t *testing.T) {
 	require.Equal(t, last.Repos[0].Matches, got.MatchesPerRepo[0])
 	require.Equal(t, last.Repos[1].Matches, got.MatchesPerRepo[1])
 	require.Greater(t, got.Matches, 0)
+	for _, r := range got.Passes[0].Repos {
+		require.False(t, r.ServedFromCache, "pass 1 must compute both repositories")
+	}
+	for _, r := range got.Passes[1].Repos {
+		require.True(t, r.ServedFromCache, "pass 2 must replay both repositories")
+	}
+	require.Equal(t, 2, got.CacheHits, "cache_hits is the last pass's cache hits")
 }
 
 // TestRunSearchRequiresRepoOrRepos checks the flag validation for the

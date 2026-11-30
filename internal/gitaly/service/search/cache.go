@@ -163,7 +163,7 @@ func (c *searchCache) cacheStats() (hits, misses int) {
 // the batching of a freshly collected search: the commit ID on the first
 // message, the truncated flag on the last one.
 func (s *server) replay(stream gitalypb.SearchService_SearchCodeServer, cached *cachedSearchResult) error {
-	sender := &matchSender{stream: stream, commitID: cached.commitID}
+	sender := &matchSender{stream: stream, commitID: cached.commitID, fromCache: true}
 	var (
 		pending   []*gitalypb.SearchCodeResponse_Match
 		pendingSz int

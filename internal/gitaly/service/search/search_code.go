@@ -245,11 +245,13 @@ func (s *server) SearchCode(req *gitalypb.SearchCodeRequest, stream gitalypb.Sea
 	return sender.send(pending, truncated)
 }
 
-// matchSender sends SearchCodeResponse messages. The commit ID is only set on the first message.
+// matchSender sends SearchCodeResponse messages. The commit ID is only set on the first message,
+// and so is the served_from_cache flag when the result was replayed from the cache.
 type matchSender struct {
-	stream   gitalypb.SearchService_SearchCodeServer
-	commitID string
-	sent     bool
+	stream    gitalypb.SearchService_SearchCodeServer
+	commitID  string
+	sent      bool
+	fromCache bool
 }
 
 func (m *matchSender) send(matches []*gitalypb.SearchCodeResponse_Match, truncated bool) error {
@@ -259,6 +261,7 @@ func (m *matchSender) send(matches []*gitalypb.SearchCodeResponse_Match, truncat
 	}
 	if !m.sent {
 		response.CommitId = m.commitID
+		response.ServedFromCache = m.fromCache
 		m.sent = true
 	}
 
