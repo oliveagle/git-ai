@@ -222,3 +222,22 @@ identical call.
 - Searching more than one repository is a CLI-side fan-out of one call per
   repository: it adds one git-grep call per repository to the cost, with no
   shared index and no merged results.
+
+## Measurement
+
+The fair comparison — local ripgrep on a plain clone against the same search
+direct to Gitaly and through the cache tier — is recorded in
+[BENCH.md](BENCH.md#search-comparison--2026-11-30-host) (the host record)
+and [BENCH.md](BENCH.md#search-comparison--2026-11-30-containerized) (the
+containerized record, 2026-11-30). On the small fixture, the local arm is
+~1.5-2x faster than the remote arms; the tier's proxy hop is within run-to-run
+noise. The records also state what they do not show: the steady-state passes
+do not isolate the result cache (a per-pass measurement is dominated by the
+client-side stream, not by the server-side git grep), and the containerized
+record runs in a throwaway container with no network and a read-only
+repository.
+
+The search workload itself (one query, one commit, N passes, the same options)
+is measured by `graft-bench search`, and the comparison is driven by
+`examples/graft/search-compare.sh` (host) and
+`examples/graft/search-compare-container.sh` (container).
