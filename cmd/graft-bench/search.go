@@ -74,6 +74,9 @@ type searchPass struct {
 	// in-memory result cache. Single-repo mode only, so a table row can
 	// distinguish a replayed pass from a recomputed one.
 	ServedFromCache bool
+	// FirstMatch is how long the first match took to arrive, measured from
+	// the start of the pass. Zero when the pass produced no match.
+	FirstMatch time.Duration
 }
 
 // repoPass is the per-repository detail of one multi-repo pass.
@@ -354,11 +357,12 @@ func resolveTips(ctx context.Context, handles []repoHandle, branch string) ([]st
 // one repository fails the pass, naming the repository.
 func searchFanOut(ctx context.Context, handles []repoHandle, tips []string, query string, regex, caseSensitive bool, contextLines, limit int) (searchPass, error) {
 	type outcome struct {
-		commitID  string
-		matches   int
-		truncated bool
-		fromCache bool
-		err       error
+		commitID   string
+		matches    int
+		truncated  bool
+		fromCache  bool
+		firstMatch time.Duration
+		err        error
 	}
 	start := time.Now()
 	outcomes := make([]outcome, len(handles))
@@ -368,22 +372,33 @@ func searchFanOut(ctx context.Context, handles []repoHandle, tips []string, quer
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			matches, commitID, truncated, fromCache, err := h.Repo.SearchCodeDetailed(ctx, sdk.SearchOptions{
+			var firstMatch time.Time
+			var matchCount int
+			commitID, truncated, fromCache, err := h.Repo.StreamSearchCode(ctx, sdk.SearchOptions{
 				Revision:      tips[i],
 				Query:         query,
 				Regex:         regex,
 				CaseSensitive: caseSensitive,
 				MaxResults:    limit,
 				ContextLines:  contextLines,
+			}, func(m sdk.SearchMatch) (bool, error) {
+				if firstMatch.IsZero() {
+					firstMatch = time.Now()
+				}
+				matchCount++
+				return false, nil
 			})
 			if err != nil {
 				outcomes[i].err = err
 				return
 			}
 			outcomes[i].commitID = commitID
-			outcomes[i].matches = len(matches)
+			outcomes[i].matches = matchCount
 			outcomes[i].truncated = truncated
 			outcomes[i].fromCache = fromCache
+			if !firstMatch.IsZero() {
+				outcomes[i].firstMatch = firstMatch.Sub(start)
+			}
 		}()
 	}
 	wg.Wait()
@@ -394,6 +409,11 @@ func searchFanOut(ctx context.Context, handles []repoHandle, tips []string, quer
 	}
 
 	pass := searchPass{Duration: time.Since(start)}
+	for _, o := range outcomes {
+		if o.firstMatch > 0 && (pass.FirstMatch == 0 || o.firstMatch < pass.FirstMatch) {
+			pass.FirstMatch = o.firstMatch
+		}
+	}
 	for i, o := range outcomes {
 		pass.Matches += o.matches
 		if o.truncated {
@@ -425,6 +445,7 @@ func writeSearchResultJSON(w io.Writer, res *SearchResult) error {
 	}
 	type passJSON struct {
 		Duration        time.Duration  `json:"duration"`
+		FirstMatch      time.Duration  `json:"first_match_duration,omitempty"`
 		Matches         int            `json:"matches"`
 		CommitID        string         `json:"commit_id,omitempty"`
 		Truncated       bool           `json:"truncated"`
@@ -467,6 +488,7 @@ func writeSearchResultJSON(w io.Writer, res *SearchResult) error {
 	for _, p := range res.Passes {
 		pj := passJSON{
 			Duration:        p.Duration,
+			FirstMatch:      p.FirstMatch,
 			Matches:         p.Matches,
 			CommitID:        p.CommitID,
 			Truncated:       p.Truncated,
@@ -510,7 +532,6 @@ func writeSearchResultTable(w io.Writer, res *SearchResult) error {
 	} else {
 		fmt.Fprintf(tw, "matches\t%d (%s)\n", res.Matches, matchesBreakdown(res))
 	}
-
 	if len(res.Repos) == 0 {
 		if res.CacheHits == 1 {
 			fmt.Fprintf(tw, "cache\thit\n")
@@ -520,6 +541,8 @@ func writeSearchResultTable(w io.Writer, res *SearchResult) error {
 	} else {
 		fmt.Fprintf(tw, "cache\t%d of %d served from cache (last pass)\n", res.CacheHits, len(res.Repos))
 	}
+	fmt.Fprintf(tw, "first match\t%s\n", medianFirstMatch(res.Passes))
+
 	fmt.Fprintf(tw, "min\t%s\n", res.MinDuration.Round(time.Millisecond))
 	fmt.Fprintf(tw, "median\t%s\n", res.MedianDuration.Round(time.Millisecond))
 	fmt.Fprintf(tw, "max\t%s\n", res.MaxDuration.Round(time.Millisecond))
@@ -527,6 +550,22 @@ func writeSearchResultTable(w io.Writer, res *SearchResult) error {
 		fmt.Fprintf(tw, "pass %d\t%s (%d matches%s)\n", i+1, p.Duration.Round(time.Millisecond), p.Matches, truncatedSuffix(p.Truncated))
 	}
 	return tw.Flush()
+}
+
+// medianFirstMatch returns the median of the passes' first-match latency across the
+// passes that produced a match, and "not measured" when no pass did.
+func medianFirstMatch(passes []searchPass) string {
+	vals := make([]time.Duration, 0, len(passes))
+	for _, p := range passes {
+		if p.FirstMatch > 0 {
+			vals = append(vals, p.FirstMatch)
+		}
+	}
+	if len(vals) == 0 {
+		return "not measured"
+	}
+	sort.Slice(vals, func(i, j int) bool { return vals[i] < vals[j] })
+	return vals[len(vals)/2].Round(time.Millisecond).String()
 }
 
 // matchesBreakdown prints the last pass' per-repo match counts, in the

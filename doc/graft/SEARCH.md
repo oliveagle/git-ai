@@ -104,7 +104,21 @@ func (r *Repo) SearchCode(ctx context.Context, opts SearchOptions) (matches []Se
 func (r *Repo) SearchCodeDetailed(ctx context.Context, opts SearchOptions) (matches []SearchMatch, commitID string, truncated bool, servedFromCache bool, err error)
 ```
 
-`SearchCode` collects the whole stream; `SearchCodeDetailed` returns the same result with one extra fact: `servedFromCache`, true when the server replayed the result from its in-memory cache rather than recomputing it. `SearchCode` delegates to `SearchCodeDetailed` and drops that flag. `Revision` and `Query` are required;
+`SearchCode` collects the whole stream; `SearchCodeDetailed` returns the same result with one extra fact: `servedFromCache`, true when the server replayed the result from its in-memory cache rather than recomputing it. `SearchCode` delegates to `SearchCodeDetailed` and drops that flag. `SearchCodeDetailed` builds on `StreamSearchCode`, the shared streaming loop.
+
+```go
+func (r *Repo) StreamSearchCode(ctx context.Context, opts SearchOptions, onMatch func(m SearchMatch) (stop bool, err error)) (commitID string, truncated, servedFromCache bool, err error)
+```
+
+`StreamSearchCode` calls `onMatch` once per match as the server sends it:
+callers that process or print matches as they arrive (or stop early) avoid
+touching the whole stream in memory. `onMatch` returns `stop == true` to end
+the stream early — the remaining matches are not seen, `truncated` is false
+and `commitID` and `servedFromCache` are reported as they arrived — and
+an error aborts the stream, which is returned. Match processing must not call
+the SDK on the same connection from inside the callback.
+
+`Revision` and `Query` are required;
 the SDK checks the query length and the ranges of `MaxResults` and
 `ContextLines` before it calls the server. As in the RPC, `CaseSensitive` is
 false by default, so matching is case-insensitive unless it is set. `Path` and
@@ -249,9 +263,12 @@ is measured by `graft-bench search`, and the comparison is driven by
 
 The bench also reports the server's result cache: each pass's JSON carries
 `served_from_cache` (and, in '--repos' mode, one per repository), and the
-table carries a `cache` row. That makes the result cache visible in the
-measurement — the steady-state warm passes report the replay, not the absence
-of a replay.
+table carries a `cache` row. It also reports the first-match latency: each
+pass's JSON carries `first_match_duration` (how long the first match took to
+arrive, from the start of the pass) and the table carries a `first match` row —
+so the interactive latency of a query is visible next to the total pass time.
+Both make the result cache and the stream visible in the measurement — the
+steady-state warm passes report the replay, not the absence of a replay.
 
 `graft-bench search --repos` measures the cross-repository fan-out: one pass
 per N repositories, one concurrent `SearchCode` stream per repository, the

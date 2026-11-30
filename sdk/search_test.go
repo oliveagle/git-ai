@@ -1,6 +1,7 @@
 package sdk_test
 
 import (
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -239,4 +240,141 @@ func TestRepo_SearchCode_QueryAtLimitIsAccepted(t *testing.T) {
 	_, _, _, err := repo.SearchCode(t.Context(), sdk.SearchOptions{Revision: "main", Query: strings.Repeat("q", 1024)})
 	require.NoError(t, err)
 	require.Len(t, fake.recorded(), 1)
+}
+
+func TestStreamSearchCode_DeliversEveryMatchInOrder(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeSearch{
+		responses: []*gitalypb.SearchCodeResponse{
+			{
+				CommitId:        "abc123",
+				ServedFromCache: true,
+				Matches: []*gitalypb.SearchCodeResponse_Match{
+					{Path: []byte("a.go"), LineNumber: 3, Line: []byte("one")},
+					{Path: []byte("a.go"), LineNumber: 9, Line: []byte("two")},
+				},
+			},
+			{
+				Truncated: true,
+				Matches: []*gitalypb.SearchCodeResponse_Match{
+					{Path: []byte("b/c.txt"), LineNumber: 1, Line: []byte("three")},
+				},
+			},
+		},
+	}
+	repo := dialFake(t, fake.register).Repo("repo")
+
+	var got []sdk.SearchMatch
+	commitID, truncated, servedFromCache, err := repo.StreamSearchCode(t.Context(), sdk.SearchOptions{Revision: "main", Query: "foo"}, func(m sdk.SearchMatch) (bool, error) {
+		got = append(got, m)
+		return false, nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, "abc123", commitID)
+	require.True(t, truncated)
+	require.True(t, servedFromCache)
+	require.Equal(t, []sdk.SearchMatch{
+		{Path: "a.go", Line: 3, Text: "one"},
+		{Path: "a.go", Line: 9, Text: "two"},
+		{Path: "b/c.txt", Line: 1, Text: "three"},
+	}, got)
+}
+
+func TestStreamSearchCode_EarlyStop(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeSearch{
+		responses: []*gitalypb.SearchCodeResponse{
+			{
+				CommitId:        "abc123",
+				ServedFromCache: true,
+				Matches: []*gitalypb.SearchCodeResponse_Match{
+					{Path: []byte("a.go"), LineNumber: 3, Line: []byte("one")},
+					{Path: []byte("a.go"), LineNumber: 9, Line: []byte("two")},
+					{Path: []byte("b.go"), LineNumber: 1, Line: []byte("three")},
+				},
+			},
+		},
+	}
+	repo := dialFake(t, fake.register).Repo("repo")
+
+	var got []sdk.SearchMatch
+	commitID, truncated, servedFromCache, err := repo.StreamSearchCode(t.Context(), sdk.SearchOptions{Revision: "main", Query: "foo"}, func(m sdk.SearchMatch) (bool, error) {
+		got = append(got, m)
+		if len(got) == 2 {
+			return true, nil
+		}
+		return false, nil
+	})
+	require.NoError(t, err)
+	require.Equal(t, "abc123", commitID, "commitID is reported as it arrived")
+	require.True(t, servedFromCache, "servedFromCache is reported as it arrived")
+	require.False(t, truncated, "the caller stopped early; truncated is false")
+	require.Len(t, got, 2)
+	require.Equal(t, "one", got[0].Text)
+	require.Equal(t, "two", got[1].Text)
+}
+
+func TestStreamSearchCode_CallbackErrorAborts(t *testing.T) {
+	t.Parallel()
+
+	callbackErr := errors.New("the caller gave up")
+	fake := &fakeSearch{
+		responses: []*gitalypb.SearchCodeResponse{
+			{
+				CommitId: "abc123",
+				Matches: []*gitalypb.SearchCodeResponse_Match{
+					{Path: []byte("a.go"), LineNumber: 3, Line: []byte("one")},
+					{Path: []byte("a.go"), LineNumber: 9, Line: []byte("two")},
+				},
+			},
+		},
+	}
+	repo := dialFake(t, fake.register).Repo("repo")
+
+	var got int
+	_, _, _, err := repo.StreamSearchCode(t.Context(), sdk.SearchOptions{Revision: "main", Query: "foo"}, func(m sdk.SearchMatch) (bool, error) {
+		got++
+		if got == 2 {
+			return false, callbackErr
+		}
+		return false, nil
+	})
+	require.ErrorIs(t, err, callbackErr, "the callback error is returned")
+	require.Equal(t, 2, got, "the stream is aborted at the callback's error")
+}
+
+func TestStreamSearchCode_NilCallback(t *testing.T) {
+	t.Parallel()
+
+	repo := dialFake(t, (&fakeSearch{}).register).Repo("repo")
+
+	_, _, _, err := repo.StreamSearchCode(t.Context(), sdk.SearchOptions{Revision: "main", Query: "foo"}, nil)
+	require.ErrorIs(t, err, status.Error(codes.InvalidArgument, "onMatch is required"))
+}
+
+func TestSearchCodeDetailed_MatchesStreamSearchCode(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeSearch{
+		responses: []*gitalypb.SearchCodeResponse{
+			{
+				CommitId:        "abc123",
+				ServedFromCache: true,
+				Matches: []*gitalypb.SearchCodeResponse_Match{
+					{Path: []byte("a.go"), LineNumber: 3, Line: []byte("one")},
+				},
+			},
+		},
+	}
+	repo := dialFake(t, fake.register).Repo("repo")
+
+	matches, commitID, truncated, servedFromCache, err := repo.SearchCodeDetailed(t.Context(), sdk.SearchOptions{Revision: "main", Query: "foo"})
+	require.NoError(t, err)
+	require.Equal(t, "abc123", commitID)
+	require.True(t, servedFromCache)
+	require.False(t, truncated)
+	require.Len(t, matches, 1)
+	require.Equal(t, "one", matches[0].Text)
 }

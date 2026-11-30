@@ -835,6 +835,11 @@ milliseconds still do not prove it: the JSON now carries a `cache_hits`
 field and a per-repository `served_from_cache`, so a replayed steady
 state is distinguishable from a recompute without reading the timing.
 
+The first-match latency is the second signal the same JSON carries:
+`first_match_duration` is how long the first match took to arrive, measured
+from the start of the pass, so the interactive latency of a query is visible
+next to the total pass time/fan-out time.
+
 One artifact to note: both remote arms share the same upstream Gitaly, so the tier warm-up runs against an already warm result cache — its "cold" figure is a replay of the direct arm's warm-up, not a cold git-grep. The direct warm-up is the true cold figure.
 
 The honest reading: a two-repository search fan-out costs roughly the

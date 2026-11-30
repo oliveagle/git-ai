@@ -49,6 +49,7 @@ func TestRunSearchMeasuresTheBranch(t *testing.T) {
 			Duration        time.Duration `json:"duration"`
 			Matches         int           `json:"matches"`
 			ServedFromCache bool          `json:"served_from_cache"`
+			FirstMatch      time.Duration `json:"first_match_duration"`
 		} `json:"passes"`
 		MinDuration int64 `json:"min_duration"`
 		MaxDuration int64 `json:"max_duration"`
@@ -66,6 +67,7 @@ func TestRunSearchMeasuresTheBranch(t *testing.T) {
 	for _, p := range got.Passes {
 		require.GreaterOrEqual(t, p.Duration, int64(0))
 		require.Greater(t, p.Matches, 0)
+		require.Greater(t, p.FirstMatch, time.Duration(0), "a pass with matches reports a first match")
 	}
 	require.LessOrEqual(t, got.MinDuration, got.Median)
 	require.LessOrEqual(t, got.Median, got.MaxDuration)
@@ -127,9 +129,10 @@ func TestRunSearchWithReposMeasuresEveryRepo(t *testing.T) {
 		MatchesPerRepo []int    `json:"matches_per_repo"`
 		CacheHits      int      `json:"cache_hits"`
 		Passes         []struct {
-			Duration time.Duration `json:"duration"`
-			Matches  int           `json:"matches"`
-			Repos    []struct {
+			Duration   time.Duration `json:"duration"`
+			Matches    int           `json:"matches"`
+			FirstMatch time.Duration `json:"first_match_duration"`
+			Repos      []struct {
 				Name            string `json:"name"`
 				CommitID        string `json:"commit_id"`
 				Matches         int    `json:"matches"`
@@ -156,6 +159,7 @@ func TestRunSearchWithReposMeasuresEveryRepo(t *testing.T) {
 			require.NotEmpty(t, r.CommitID)
 			total += r.Matches
 		}
+		require.Greater(t, p.FirstMatch, time.Duration(0), "a pass with matches reports a first match")
 		require.Equal(t, total, p.Matches, "a pass's match count is the sum over the repositories")
 	}
 	last := got.Passes[len(got.Passes)-1]
