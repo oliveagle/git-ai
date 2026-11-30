@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/feder-cr/git-ai/internal/graft/workspace"
@@ -269,35 +270,70 @@ func cmdSearchNamed(ctx context.Context, out io.Writer, o *options, f *searchFla
 	registerCloser(ctx, client)
 
 	withContext := f.contextLines > 0
+	results := searchRepositories(ctx, client, repos, revision, query, paths, f, o)
+
 	var failed []string
-	for _, repoPath := range repos {
-		matches, _, truncated, err := client.Repo(repoPath).SearchCode(ctx, sdk.SearchOptions{
-			Revision:      revision,
-			Query:         query,
-			Regex:         f.regex,
-			CaseSensitive: !f.ignoreCase,
-			Paths:         paths,
-			MaxResults:    o.limit,
-			ContextLines:  f.contextLines,
-		})
-		if err != nil {
+	for _, r := range results {
+		if r.err != nil {
 			if o.stderr != nil {
-				fmt.Fprintf(o.stderr, "graft search: %s: %v\n", displayText(repoPath), mapError(err))
+				fmt.Fprintf(o.stderr, "graft search: %s: %v\n", displayText(r.repoPath), mapError(r.err))
 			}
-			failed = append(failed, repoPath)
+			failed = append(failed, r.repoPath)
 			continue
 		}
-		if err := writeSearchResults(out, repoPath, matches, o.jsonOut, withContext); err != nil {
+		if err := writeSearchResults(out, r.repoPath, r.matches, o.jsonOut, withContext); err != nil {
 			return err
 		}
-		if truncated && o.stderr != nil {
-			fmt.Fprintf(o.stderr, "graft search: %s: results truncated; raise -n or narrow the query\n", displayText(repoPath))
+		if r.truncated && o.stderr != nil {
+			fmt.Fprintf(o.stderr, "graft search: %s: results truncated; raise -n or narrow the query\n", displayText(r.repoPath))
 		}
 	}
 	if len(failed) > 0 {
 		return fmt.Errorf("%d of %d repositories failed", len(failed), len(repos))
 	}
 	return nil
+}
+
+// repoSearchResult is the outcome of one repository of a multi-repository
+// search: the matches when the search succeeded, or the error that stopped it.
+type repoSearchResult struct {
+	repoPath  string
+	matches   []sdk.SearchMatch
+	truncated bool
+	err       error
+}
+
+// searchRepositories searches the repositories concurrently: every search
+// is a server-side git grep, and waiting for the slowest of them beats
+// waiting for every one one after another. The results are returned in the
+// order the repositories were given, so the output stays deterministic.
+func searchRepositories(ctx context.Context, client *sdk.Client, repos []string, revision, query string, paths []string, f *searchFlags, o *options) []repoSearchResult {
+	results := make([]repoSearchResult, len(repos))
+	var wg sync.WaitGroup
+	for i, repoPath := range repos {
+		i, repoPath := i, repoPath
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			matches, _, truncated, err := client.Repo(repoPath).SearchCode(ctx, sdk.SearchOptions{
+				Revision:      revision,
+				Query:         query,
+				Regex:         f.regex,
+				CaseSensitive: !f.ignoreCase,
+				Paths:         paths,
+				MaxResults:    o.limit,
+				ContextLines:  f.contextLines,
+			})
+			results[i] = repoSearchResult{
+				repoPath:  repoPath,
+				matches:   matches,
+				truncated: truncated,
+				err:       err,
+			}
+		}()
+	}
+	wg.Wait()
+	return results
 }
 
 // writeSearchResults prints the matches of the search of one repository. The
