@@ -435,8 +435,9 @@ var agentRefFields = map[protoreflect.FullName]refFieldKind{
 	"gitaly.SearchCodeResponse.Match.path":            notRef,
 	"gitaly.SearchCodeResponse.Match.preceding_lines": notRef,
 
-	"gitaly.SearchCodeResponse.commit_id": isRef,
-	"gitaly.SearchCodeResponse.truncated": notRef,
+	"gitaly.SearchCodeResponse.commit_id":         isRef,
+	"gitaly.SearchCodeResponse.served_from_cache": notRef,
+	"gitaly.SearchCodeResponse.truncated":         notRef,
 
 	"gitaly.ServerInfoResponse.StorageStatus.filesystem_id": notRef,
 	"gitaly.ServerInfoResponse.StorageStatus.fs_type":       notRef,
