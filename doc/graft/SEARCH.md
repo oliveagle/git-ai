@@ -110,7 +110,7 @@ UTF-8.
 ## CLI: `graft search`
 
 ```text
-graft search QUERY [--regex] [-i | --ignore-case] [--path P]... [--context N] [-n MAX] [--rev REV] [--json]
+graft search QUERY [--regex] [-i | --ignore-case] [--path P]... [--repos REPO...] [--context N] [-n MAX] [--rev REV] [--json]
 ```
 
 `graft search` runs inside a workspace and searches the workspace's repository
@@ -138,9 +138,48 @@ on its server, at the workspace branch or at `--rev`.
 - When the results were truncated, a note goes to standard error.
 - A search without matches prints nothing and exits 0, unlike grep.
 
+### Searching more than one repository
+
+With `--repos REPO...` the search runs on the named repositories instead of the
+workspace's repository. The repositories come from the flag, never from the
+workspace; a workspace used this way only supplies the server and the default
+revision. The flag is repeatable and comma-separated, so `--repos a,b` and
+`--repos a --repos b` name the same set, and duplicates are dropped.
+
+- Every repository is searched at the same revision — the workspace branch by
+  default, or `--rev` — and the same `--path`, limit, context and case flags
+  apply to all of them.
+- Outside a workspace, there is no branch to default the revision from, so
+  `--rev` is required, and `-address` (or `GRAFT_ADDRESS`) is required to name
+  the server. The same credential flags (`--token`, `--agent-key`) apply.
+- The results are printed per repository, in the order the repositories were
+  given: text lines carry the repository in front of the path
+  (`REPO/path:line:text`) and every `--json` object carries a `repo` field.
+  Results are not merged across repositories and there is no index shared by
+  them — one git-grep call per repository, at one server, not a single merged
+  search.
+- A repository that cannot be searched is reported on the standard error and
+  left out; the search of the other repositories is not stopped. The call
+  fails — the matches of the repositories that answered are still printed —
+  when any repository failed. The truncation note reports the repository that
+  was truncated, individually.
+
+## Over the cache tier
+
+The cache tier serves `GetObjects` and the health service; `SearchCode` is
+not one of the RPCs the tier serves. A search over the tier is forwarded to
+the upstream unchanged — the same git-grep, on the same upstream server, at
+the same cost. The tier does not accelerate searches, and it does not cache
+search results: the proto allows per-commit caching of the results as derived
+data, but neither the tier nor the server implements that yet. A search made
+through the tier is therefore never faster than a direct one — the tier adds
+a proxy hop, it does not add acceleration. Note that the tier also cannot
+serve a search signed by an agent without its own `--token`: such a request
+is forwarded upstream uncached.
+
 ## Limitations
 
-- There is no index. Every call runs `git grep` over the tree of the commit, so
+- There is no index. Every call runs git grep over the tree of the commit, so
   the cost grows with the size of the repository; the time budget (`timeout`)
   bounds it, and a search that runs out of time returns partial results with
   `truncated` set. The proto allows the server to cache results per commit;
@@ -158,3 +197,6 @@ on its server, at the workspace branch or at `--rev`.
   several alternative patterns, so a line break is refused instead.
 - Only the selected commit is searched; there is no search across history or
   across branches.
+- Searching more than one repository is a CLI-side fan-out of one call per
+  repository: it adds one git-grep call per repository to the cost, with no
+  shared index and no merged results.

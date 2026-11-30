@@ -32,7 +32,7 @@ func TestWriteSearchTextPrintsTheMatches(t *testing.T) {
 		{Path: "a.txt", Line: 5, Text: "hit"},
 		{Path: "b.txt", Line: 1, Text: "hit"},
 	}
-	require.NoError(t, writeSearchText(&out, matches, true))
+	require.NoError(t, writeSearchText(&out, "", matches, true))
 	text := out.String()
 
 	require.Contains(t, text, "a.txt-1-before\n")
@@ -44,13 +44,13 @@ func TestWriteSearchTextPrintsTheMatches(t *testing.T) {
 
 	// Without context the separator is gone but the context lines stay.
 	out.Reset()
-	require.NoError(t, writeSearchText(&out, matches, false))
+	require.NoError(t, writeSearchText(&out, "", matches, false))
 	require.NotContains(t, out.String(), "--")
 
 	// A match that follows the last one on the same path without a gap prints
 	// no separator.
 	out.Reset()
-	require.NoError(t, writeSearchText(&out, []sdk.SearchMatch{{Path: "a", Line: 1, Text: "x"}, {Path: "a", Line: 2, Text: "y"}}, true))
+	require.NoError(t, writeSearchText(&out, "", []sdk.SearchMatch{{Path: "a", Line: 1, Text: "x"}, {Path: "a", Line: 2, Text: "y"}}, true))
 	require.NotContains(t, out.String(), "--")
 }
 
@@ -59,7 +59,7 @@ func TestWriteSearchTextPrintsTheMatches(t *testing.T) {
 func TestWriteSearchTextReportsTheFailuresOfTheOutput(t *testing.T) {
 	t.Parallel()
 
-	err := writeSearchText(failingWriter{}, []sdk.SearchMatch{{Path: "a", Line: 1, Text: "x"}}, false)
+	err := writeSearchText(failingWriter{}, "", []sdk.SearchMatch{{Path: "a", Line: 1, Text: "x"}}, false)
 	require.Error(t, err)
 }
 
@@ -72,12 +72,12 @@ func TestWriteSearchJSONPrintsTheMatches(t *testing.T) {
 		{Path: "a.txt", Line: 2, Text: "hit", Before: []string{"before"}, After: []string{"after"}},
 		{Path: "b\xff.txt", Line: 1, Text: "hit\xff\xfe"},
 	}
-	require.NoError(t, writeSearchJSON(&out, matches))
+	require.NoError(t, writeSearchJSON(&out, "", matches))
 	require.Contains(t, out.String(), `"path":"a.txt"`)
 	require.Contains(t, out.String(), `"path_b64":"Yv8udHh0"`)
 	require.Contains(t, out.String(), `"text_b64":"aGl0//4="`)
 
-	err := writeSearchJSON(failingWriter{}, matches)
+	err := writeSearchJSON(failingWriter{}, "", matches)
 	require.Error(t, err)
 }
 

@@ -105,8 +105,16 @@ func (e serverEnv) seedMain(t *testing.T, files map[string]string) git.ObjectID 
 }
 
 // writeTree writes the nested tree that holds exactly files, keyed by their
-// slash-separated paths.
+// slash-separated paths, into the repository of the environment.
 func (e serverEnv) writeTree(t *testing.T, files map[string]string) git.ObjectID {
+	t.Helper()
+
+	return e.writeTreeAt(t, e.repoPath, files)
+}
+
+// writeTreeAt is writeTree, with the repository path as a parameter: several
+// repositories of one server can be seeded this way.
+func (e serverEnv) writeTreeAt(t *testing.T, repoPath string, files map[string]string) git.ObjectID {
 	t.Helper()
 
 	blobs := map[string]string{}
@@ -128,8 +136,8 @@ func (e serverEnv) writeTree(t *testing.T, files map[string]string) git.ObjectID
 		entries = append(entries, gittest.TreeEntry{Mode: "100644", Path: name, Content: content})
 	}
 	for name, sub := range dirs {
-		entries = append(entries, gittest.TreeEntry{Mode: "040000", Path: name, OID: e.writeTree(t, sub)})
+		entries = append(entries, gittest.TreeEntry{Mode: "040000", Path: name, OID: e.writeTreeAt(t, repoPath, sub)})
 	}
 
-	return gittest.WriteTree(t, e.cfg, e.repoPath, entries)
+	return gittest.WriteTree(t, e.cfg, repoPath, entries)
 }
