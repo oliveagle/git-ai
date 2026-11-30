@@ -793,6 +793,63 @@ A larger fixture (100 files x 400 lines, 4.4x the rows of the record above, same
 6 passes, same warm-up) shows the same shape: local 7 ms, direct 13 ms, tier
 14 ms (local/direct 0.53x, direct/tier 0.92x).
 
+### Cross-repo search comparison — 2026-11-30 (host and containerized)
+
+The two-repository search fan-out, measured by `graft-bench search --repos`:
+one pass per N repositories, one concurrent `SearchCode` stream per
+repository, the wall time of the fan-out, the summed match count and the
+per-repository detail. The fixture is the same one the single-repository
+records use (60 files x 150 lines, one `searchme` needle in the first ten
+files, three occurrences each, 30 matches) built **fresh for each
+repository** — independent commits, so the server's result cache is not
+shared between them: a pass pays two repositories' worth of work, the
+honest cost of a fan-out. Both repositories are warmed with one cold pass
+each, then timed 5 passes, context 3 and the server's default limit.
+
+| arm | median | matches |
+|---|---:|---:|
+| host: remote direct, 1 repository | 3 ms (cold 46 ms) | 30 |
+| host: remote direct, cross-repo | 5 ms (cold 40 ms) | 60 |
+| host: remote via cache tier, 1 repository | 4 ms (cold 5 ms) | 30 |
+| host: remote via cache tier, cross-repo | 5 ms (cold 5 ms) | 60 |
+| container: remote direct, cross-repo | 4 ms (cold 39 ms) | 60 |
+| container: remote via cache tier, cross-repo | 5 ms (cold 6 ms) | 60 |
+
+The cross-repo fan-out is 1.3-1.7x the single-repository median, not 2x:
+the per-repository searches run concurrently, so the wall time of the
+fan-out is not twice the single-repo pass, and the result cache (shared by
+commit, not by repository) serves each repository at the same steady-state
+price a warm single-repository search pays. The cold pass is the first
+warm-up pass — 39-46 ms — and is only 2-4 ms more than the single-repo
+cold cost at this size. The per-pass cost is dominated by the client-side
+stream, as in the single-repository records: the warm numbers do not
+isolate the cache's effect, because a pass is a separate stream on a shared
+dial. The local arm (one `rg` over one clone) does not have a cross-repo
+counterpart — there is no local fan-out to compare — which is part of the
+workflow difference this record does not count: no clone, no working tree,
+and the fan-out costs one stream per repository at the same order of
+magnitude.
+
+One artifact to note: both remote arms share the same upstream Gitaly, so the tier warm-up runs against an already warm result cache — its "cold" figure is a replay of the direct arm's warm-up, not a cold git-grep. The direct warm-up is the true cold figure.
+
+The honest reading: a two-repository search fan-out costs roughly the
+same order of magnitude as a single-repository search — local rg remains
+faster in absolute wall time on this fixture, and the tier's proxy hop
+stays within run-to-run noise of the direct path. The gap that matters is
+the workflow: one command over N repositories, unmerged by design (see
+SEARCH.md).
+
+```sh
+# Requires: the binaries from _build/bin (make build), git, rg, jq and bash.
+examples/graft/search-compare.sh [WORKDIR] [--files N] [--lines N] [--iterations N] [--context N]
+```
+
+The work directory must not contain spaces. Nothing is written outside it;
+the processes are torn down on exit. The same comparison runs in the
+throwaway container via `search-compare-container.sh` (the numbers above
+record both).
+
+
 ## What it does
 
 

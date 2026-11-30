@@ -9,17 +9,74 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
 	"github.com/feder-cr/git-ai/sdk"
 )
 
+// reposList is a repeatable, comma-separated flag. Each value is split on
+// commas, so --repos a,b and --repos a --repos b name the same set.
+type reposList []string
+
+func (r *reposList) String() string {
+	if r == nil {
+		return ""
+	}
+	return strings.Join(*r, ",")
+}
+
+func (r *reposList) Set(v string) error {
+	*r = append(*r, v)
+	return nil
+}
+
+// parseRepos splits the --repos values into the repositories to search, in
+// the order they were given. Empty entries are dropped, and the same
+// repository twice is searched once: the same matches printed twice would
+// only double the count.
+func parseRepos(f reposList) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, raw := range f {
+		for _, part := range strings.Split(raw, ",") {
+			name := strings.TrimSpace(part)
+			if name == "" {
+				continue
+			}
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// repoHandle is one repository of a search workload: the name it was given
+// under, and the handle used to search it.
+type repoHandle struct {
+	Name string
+	Repo *sdk.Repo
+}
+
 // searchPass is one timed pass of the search workload.
 type searchPass struct {
 	Duration  time.Duration
 	Matches   int
+	CommitID  string // single-repo mode only
+	Truncated bool
+	Repos     []repoPass // multi-repo mode only
+}
+
+// repoPass is the per-repository detail of one multi-repo pass.
+type repoPass struct {
+	Name      string
 	CommitID  string
+	Matches   int
 	Truncated bool
 }
 
@@ -27,8 +84,14 @@ type searchPass struct {
 type SearchResult struct {
 	// Branch is the branch the searches ran at.
 	Branch string `json:"branch"`
-	// Tip is the object ID of the branch at the start of the run.
-	Tip string `json:"tip"`
+	// Tip is the object ID of the branch at the start of the run. Set in
+	// single-repo mode only; multi-repo mode carries Tips instead.
+	Tip string `json:"tip,omitempty"`
+	// Repos and Tips are the repositories and the resolved tips the
+	// passes ran at, in the same order as the --repos flag. Multi-repo
+	// mode only.
+	Repos []string `json:"repos,omitempty"`
+	Tips  []string `json:"tips,omitempty"`
 	// Query is the query the searches ran.
 	Query string `json:"query"`
 	// Regex reports whether the query was read as a regular expression.
@@ -42,14 +105,21 @@ type SearchResult struct {
 	MinDuration    time.Duration `json:"min_duration"`
 	MaxDuration    time.Duration `json:"max_duration"`
 	MedianDuration time.Duration `json:"median_duration"`
-	// Matches are the matches of the last pass.
+	// Matches are the matches of the last pass (the total across all
+	// repositories).
 	Matches int `json:"matches"`
+	// MatchesPerRepo, in the order of Repos, is the last pass' per-repo
+	// match count. Multi-repo mode only.
+	MatchesPerRepo []int `json:"matches_per_repo,omitempty"`
 }
 
-// runSearch implements "graft-bench search --address ADDR --repo REPO --branch B --query Q".
-// It times iterations identical searches of one commit: the same query, regex
-// mode, context lines and limit across passes, so that the passes measure the
-// steady state an agent pays for a repeated search of the same commit.
+// runSearch implements "graft-bench search --address ADDR --repo REPO --branch B --query Q",
+// or, with --repos, the same workload across the repositories named by it.
+// It times iterations identical searches: the same query, regex mode,
+// context lines and limit across passes, so the passes measure the steady
+// state a repeated agent query pays. In multi-repo mode each pass is one
+// concurrent fan-out over every repository, and the wall time of the pass
+// is what that fan-out costs.
 func runSearch(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("graft-bench search", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -57,7 +127,9 @@ func runSearch(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	storage := fs.String("storage", sdk.DefaultStorage, "storage name")
 	token := fs.String("token", "", "server shared token (default $GRAFT_TOKEN)")
 	agentKey := fs.String("agent-key", "", "private key of the agent (default $GRAFT_AGENT_KEY)")
-	repo := fs.String("repo", "", "relative path of the repository (required)")
+	repo := fs.String("repo", "", "relative path of the repository (required unless --repos is given)")
+	var repos reposList
+	fs.Var(&repos, "repos", "search these repositories instead of one (repeatable, comma-separated; mutually exclusive with --repo)")
 	branch := fs.String("branch", "", "branch to search at (required)")
 	query := fs.String("query", "", "query to search for (required)")
 	regex := fs.Bool("regex", false, "read the query as a POSIX extended regular expression")
@@ -72,8 +144,16 @@ func runSearch(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		}
 		return 2
 	}
-	if *address == "" || *repo == "" || *branch == "" || *query == "" {
-		fmt.Fprintln(stderr, "graft-bench: search needs --address, --repo, --branch and --query")
+	if *address == "" || *branch == "" || *query == "" {
+		fmt.Fprintln(stderr, "graft-bench: search needs --address, --branch, --query, and one of --repo or --repos")
+		return 2
+	}
+	if *repo != "" && len(repos) > 0 {
+		fmt.Fprintln(stderr, "graft-bench: --repo and --repos are mutually exclusive")
+		return 2
+	}
+	if *repo == "" && len(repos) == 0 {
+		fmt.Fprintln(stderr, "graft-bench: search needs --address, --branch, --query, and one of --repo or --repos")
 		return 2
 	}
 	if *limit < 0 {
@@ -96,6 +176,17 @@ func runSearch(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		*agentKey = os.Getenv("GRAFT_AGENT_KEY")
 	}
 
+	var names []string
+	if *repo != "" {
+		names = []string{*repo}
+	} else {
+		names = parseRepos(repos)
+		if len(names) == 0 {
+			fmt.Fprintln(stderr, "graft-bench: --repos must name at least one repository")
+			return 2
+		}
+	}
+
 	dialOpts := []sdk.DialOption{sdk.WithStorage(*storage)}
 	switch {
 	case *token != "":
@@ -110,7 +201,12 @@ func runSearch(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	defer func() { _ = client.Close() }()
 
-	res, err := runSearchWorkload(ctx, client.Repo(*repo), *branch, *query, *regex, !*ignoreCase, *contextLines, *limit, *iterations)
+	handles := make([]repoHandle, 0, len(names))
+	for _, name := range names {
+		handles = append(handles, repoHandle{Name: name, Repo: client.Repo(name)})
+	}
+
+	res, err := runSearchWorkload(ctx, handles, *branch, *query, *regex, !*ignoreCase, *contextLines, *limit, *iterations)
 	if err != nil {
 		fmt.Fprintf(stderr, "graft-bench: %v\n", err)
 		return 1
@@ -131,22 +227,29 @@ func runSearch(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	return 0
 }
 
-// runSearchWorkload measures iterations identical searches of the branch tip.
-func runSearchWorkload(ctx context.Context, repo *sdk.Repo, branch, query string, regex, caseSensitive bool, contextLines, limit, iterations int) (*SearchResult, error) {
-	tip, err := repo.ResolveRevision(ctx, branch)
+// runSearchWorkload measures iterations identical fan-out searches over the
+// repositories in handles: the same query, regex mode, context lines and
+// limit across passes, so that the passes measure the steady state an agent
+// pays for a repeated search. The branch is resolved to a commit once,
+// outside the passes — a pass runs at that commit, never at a moving tip,
+// so a pass is a fair measurement and not a race.
+func runSearchWorkload(ctx context.Context, handles []repoHandle, branch, query string, regex, caseSensitive bool, contextLines, limit, iterations int) (*SearchResult, error) {
+	tips, err := resolveTips(ctx, handles, branch)
 	if err != nil {
-		return nil, fmt.Errorf("resolve %s: %w", branch, err)
+		return nil, err
 	}
 
 	passes := make([]searchPass, 0, iterations)
 	var matches int
+	var matchesPerRepo []int
 	for i := 0; i < iterations; i++ {
-		pass, err := searchOnce(ctx, repo, tip, query, regex, caseSensitive, contextLines, limit)
+		pass, err := searchFanOut(ctx, handles, tips, query, regex, caseSensitive, contextLines, limit)
 		if err != nil {
 			return nil, fmt.Errorf("pass %d: %w", i+1, err)
 		}
 		passes = append(passes, pass)
 		matches = pass.Matches
+		matchesPerRepo = repoMatches(pass.Repos)
 	}
 
 	durations := make([]time.Duration, 0, len(passes))
@@ -155,8 +258,7 @@ func runSearchWorkload(ctx context.Context, repo *sdk.Repo, branch, query string
 	}
 	sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
 
-	return &SearchResult{
-		Tip:            tip,
+	res := &SearchResult{
 		Query:          query,
 		Regex:          regex,
 		ContextLines:   contextLines,
@@ -166,41 +268,139 @@ func runSearchWorkload(ctx context.Context, repo *sdk.Repo, branch, query string
 		MaxDuration:    durations[len(durations)-1],
 		MedianDuration: durations[len(durations)/2],
 		Matches:        matches,
-	}, nil
+	}
+	if len(handles) == 1 {
+		res.Tip = tips[0]
+	} else {
+		res.Repos = make([]string, 0, len(handles))
+		for _, h := range handles {
+			res.Repos = append(res.Repos, h.Name)
+		}
+		res.Tips = tips
+		res.MatchesPerRepo = matchesPerRepo
+	}
+	return res, nil
 }
 
-// searchOnce runs one search at tip.
-func searchOnce(ctx context.Context, repo *sdk.Repo, tip, query string, regex, caseSensitive bool, contextLines, limit int) (searchPass, error) {
-	start := time.Now()
-	matches, commitID, truncated, err := repo.SearchCode(ctx, sdk.SearchOptions{
-		Revision:      tip,
-		Query:         query,
-		Regex:         regex,
-		CaseSensitive: caseSensitive,
-		MaxResults:    limit,
-		ContextLines:  contextLines,
-	})
-	if err != nil {
-		return searchPass{}, err
+// repoMatches extracts the per-repository match counts of a pass. Single
+// repo passes carry no per-repo detail, and report one count of the total.
+func repoMatches(detail []repoPass) []int {
+	if len(detail) == 0 {
+		return nil
 	}
-	return searchPass{
-		Duration:  time.Since(start),
-		Matches:   len(matches),
-		CommitID:  commitID,
-		Truncated: truncated,
-	}, nil
+	out := make([]int, len(detail))
+	for i, r := range detail {
+		out[i] = r.Matches
+	}
+	return out
+}
+
+// resolveTips resolves the branch to a commit in every repository. The
+// branch is resolved once, outside the passes, so that every pass runs at
+// the same commit and the measurement is not a race with a moving tip.
+func resolveTips(ctx context.Context, handles []repoHandle, branch string) ([]string, error) {
+	tips := make([]string, len(handles))
+	errs := make([]error, len(handles))
+	var wg sync.WaitGroup
+	for i, h := range handles {
+		i, h := i, h
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tips[i], errs[i] = h.Repo.ResolveRevision(ctx, branch)
+		}()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			return nil, fmt.Errorf("%s: resolve %s: %w", handles[i].Name, branch, err)
+		}
+	}
+	return tips, nil
+}
+
+// searchFanOut runs one pass over every repository concurrently. The wall
+// time of the pass is the duration of the whole fan-out — what a repeated
+// agent query pays when it searches every repository at once. A failure in
+// one repository fails the pass, naming the repository.
+func searchFanOut(ctx context.Context, handles []repoHandle, tips []string, query string, regex, caseSensitive bool, contextLines, limit int) (searchPass, error) {
+	type outcome struct {
+		commitID  string
+		matches   int
+		truncated bool
+		err       error
+	}
+	start := time.Now()
+	outcomes := make([]outcome, len(handles))
+	var wg sync.WaitGroup
+	for i, h := range handles {
+		i, h := i, h
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			matches, commitID, truncated, err := h.Repo.SearchCode(ctx, sdk.SearchOptions{
+				Revision:      tips[i],
+				Query:         query,
+				Regex:         regex,
+				CaseSensitive: caseSensitive,
+				MaxResults:    limit,
+				ContextLines:  contextLines,
+			})
+			if err != nil {
+				outcomes[i].err = err
+				return
+			}
+			outcomes[i].commitID = commitID
+			outcomes[i].matches = len(matches)
+			outcomes[i].truncated = truncated
+		}()
+	}
+	wg.Wait()
+	for i, o := range outcomes {
+		if o.err != nil {
+			return searchPass{}, fmt.Errorf("%s: %w", handles[i].Name, o.err)
+		}
+	}
+
+	pass := searchPass{Duration: time.Since(start)}
+	for i, o := range outcomes {
+		pass.Matches += o.matches
+		if o.truncated {
+			pass.Truncated = true
+		}
+		if len(handles) == 1 {
+			pass.CommitID = o.commitID
+			continue
+		}
+		pass.Repos = append(pass.Repos, repoPass{
+			Name:      handles[i].Name,
+			CommitID:  o.commitID,
+			Matches:   o.matches,
+			Truncated: o.truncated,
+		})
+	}
+	return pass, nil
 }
 
 func writeSearchResultJSON(w io.Writer, res *SearchResult) error {
+	type repoPassJSON struct {
+		Name      string `json:"name"`
+		CommitID  string `json:"commit_id"`
+		Matches   int    `json:"matches"`
+		Truncated bool   `json:"truncated"`
+	}
 	type passJSON struct {
-		Duration  time.Duration `json:"duration"`
-		Matches   int           `json:"matches"`
-		CommitID  string        `json:"commit_id"`
-		Truncated bool          `json:"truncated"`
+		Duration  time.Duration  `json:"duration"`
+		Matches   int            `json:"matches"`
+		CommitID  string         `json:"commit_id,omitempty"`
+		Truncated bool           `json:"truncated"`
+		Repos     []repoPassJSON `json:"repos,omitempty"`
 	}
 	type output struct {
 		Branch         string        `json:"branch"`
-		Tip            string        `json:"tip"`
+		Tip            string        `json:"tip,omitempty"`
+		Repos          []string      `json:"repos,omitempty"`
+		Tips           []string      `json:"tips,omitempty"`
 		Query          string        `json:"query"`
 		Regex          bool          `json:"regex"`
 		ContextLines   int           `json:"context_lines"`
@@ -210,10 +410,13 @@ func writeSearchResultJSON(w io.Writer, res *SearchResult) error {
 		MaxDuration    time.Duration `json:"max_duration"`
 		MedianDuration time.Duration `json:"median_duration"`
 		Matches        int           `json:"matches"`
+		MatchesPerRepo []int         `json:"matches_per_repo,omitempty"`
 	}
 	out := output{
 		Branch:         res.Branch,
 		Tip:            res.Tip,
+		Repos:          res.Repos,
+		Tips:           res.Tips,
 		Query:          res.Query,
 		Regex:          res.Regex,
 		ContextLines:   res.ContextLines,
@@ -222,9 +425,24 @@ func writeSearchResultJSON(w io.Writer, res *SearchResult) error {
 		MaxDuration:    res.MaxDuration,
 		MedianDuration: res.MedianDuration,
 		Matches:        res.Matches,
+		MatchesPerRepo: res.MatchesPerRepo,
 	}
 	for _, p := range res.Passes {
-		out.Passes = append(out.Passes, passJSON{Duration: p.Duration, Matches: p.Matches, CommitID: p.CommitID, Truncated: p.Truncated})
+		pj := passJSON{
+			Duration:  p.Duration,
+			Matches:   p.Matches,
+			CommitID:  p.CommitID,
+			Truncated: p.Truncated,
+		}
+		for _, r := range p.Repos {
+			pj.Repos = append(pj.Repos, repoPassJSON{
+				Name:      r.Name,
+				CommitID:  r.CommitID,
+				Matches:   r.Matches,
+				Truncated: r.Truncated,
+			})
+		}
+		out.Passes = append(out.Passes, pj)
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
@@ -236,12 +454,23 @@ func writeSearchResultTable(w io.Writer, res *SearchResult) error {
 	fmt.Fprintf(tw, "label\tsearch\n")
 	fmt.Fprintf(tw, "mode\tsearch workload\n")
 	fmt.Fprintf(tw, "branch\t%s\n", res.Branch)
-	fmt.Fprintf(tw, "tip\t%s\n", res.Tip)
+	if len(res.Repos) == 0 {
+		fmt.Fprintf(tw, "tip\t%s\n", res.Tip)
+	} else {
+		fmt.Fprintf(tw, "repos\t%s\n", strings.Join(res.Repos, ", "))
+		for i, name := range res.Repos {
+			fmt.Fprintf(tw, "tip %s\t%s\n", name, res.Tips[i])
+		}
+	}
 	fmt.Fprintf(tw, "query\t%s\n", res.Query)
 	fmt.Fprintf(tw, "regex\t%t\n", res.Regex)
 	fmt.Fprintf(tw, "context\t%d\n", res.ContextLines)
 	fmt.Fprintf(tw, "iterations\t%d\n", res.Iterations)
-	fmt.Fprintf(tw, "matches\t%d\n", res.Matches)
+	if len(res.Repos) == 0 {
+		fmt.Fprintf(tw, "matches\t%d\n", res.Matches)
+	} else {
+		fmt.Fprintf(tw, "matches\t%d (%s)\n", res.Matches, matchesBreakdown(res))
+	}
 	fmt.Fprintf(tw, "min\t%s\n", res.MinDuration.Round(time.Millisecond))
 	fmt.Fprintf(tw, "median\t%s\n", res.MedianDuration.Round(time.Millisecond))
 	fmt.Fprintf(tw, "max\t%s\n", res.MaxDuration.Round(time.Millisecond))
@@ -249,6 +478,16 @@ func writeSearchResultTable(w io.Writer, res *SearchResult) error {
 		fmt.Fprintf(tw, "pass %d\t%s (%d matches%s)\n", i+1, p.Duration.Round(time.Millisecond), p.Matches, truncatedSuffix(p.Truncated))
 	}
 	return tw.Flush()
+}
+
+// matchesBreakdown prints the last pass' per-repo match counts, in the
+// order of the repositories, as "name: count, name: count".
+func matchesBreakdown(res *SearchResult) string {
+	parts := make([]string, len(res.Repos))
+	for i := range res.Repos {
+		parts[i] = fmt.Sprintf("%s: %d", res.Repos[i], res.MatchesPerRepo[i])
+	}
+	return strings.Join(parts, ", ")
 }
 
 func truncatedSuffix(truncated bool) string {

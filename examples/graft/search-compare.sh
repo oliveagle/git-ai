@@ -231,6 +231,90 @@ tier_median=$(jq -r '.median_duration / 1000000 | floor' "$work/tier.json")
 tier_matches=$(jq -r '.matches' "$work/tier.json")
 tier_cold=$(jq -r '.passes[0].duration / 1000000 | floor' "$work/warm-tier.json")
 
+
+# --- The cross-repo arm -------------------------------------------------------------
+# Two repositories, each with the same rows and an independent history: the second
+# is built fresh, so the two commits differ and the server's result cache does
+# not carry the second repository's search. The honest cost of a fan-out is
+# two repositories' worth of work per pass.
+
+log "Creating the second repository and building its fixture"
+GRAFT_ADDRESS="unix:$work/run/gitaly.sock" GRAFT_STORAGE=default GRAFT_TOKEN="$shared_token" \
+  "$work/bin/graft" repo create demo-b.git >"$work/create-b.log" 2>&1
+
+fixture_b="$work/fixture-b"
+mkdir -p "$fixture_b"
+cd "$fixture_b"
+git init --quiet --initial-branch main .
+filler="$(printf 'x%.0s' {1..70})"
+for i in $(seq 1 "$files"); do
+  out="src-$i.txt"
+  : > "$out"
+  for j in $(seq 1 "$lines"); do
+    if [ "$i" -le 10 ] && { [ "$j" -eq 1 ] || [ "$j" -eq 50 ] || [ "$j" -eq 100 ]; }; then
+      printf 'line %05d: %s %s\n' "$j" "$needle" "$filler" >> "$out"
+    else
+      printf 'line %05d: %s\n' "$j" "$filler" >> "$out"
+    fi
+  done
+done
+git config user.name "search-compare" &&
+  git config user.email "search-compare@localhost" &&
+  git add '*.txt' &&
+  git commit --quiet --no-gpg-sign -m "search-compare fixture (repo b)"
+
+push_payload_b="{\"repository\":{\"storageName\":\"default\",\"relativePath\":\"demo-b.git\",\"glRepository\":\"graft:default/demo-b.git\"},\"glId\":\"search-compare\",\"glUsername\":\"search-compare\",\"glRepository\":\"graft:default/demo-b.git\"}"
+GITALY_ADDRESS="unix:$work/run/gitaly.sock" \
+  GITALY_PAYLOAD="$push_payload_b" \
+  GIT_SSH_COMMAND="$work/bin/gitaly-ssh receive-pack" \
+  GITALY_TOKEN="$shared_token" \
+  git push --quiet git@localhost:graft/push.git main:refs/heads/main 2>"$work/push-b.log" || {
+    echo "search-compare: push to demo-b.git failed:" >&2
+    cat "$work/push-b.log" >&2
+    exit 1
+  }
+
+log "Warming the direct cross-repo fan-out"
+"$work/bin/graft-bench" search --address "unix:$work/run/gitaly.sock" --token "$shared_token" \
+  --repos "demo.git,demo-b.git" --branch main --query "$needle" --context "$context" \
+  --iterations 1 --format json >"$work/warm-cross-direct.json" 2>"$work/warm-cross-direct.log" || {
+    echo "warm-up (cross-repo direct) failed:" >&2
+    cat "$work/warm-cross-direct.log" >&2
+    exit 1
+  }
+log "Warming the tier cross-repo fan-out"
+"$work/bin/graft-bench" search --address "unix:$work/run/cache.sock" --token "$shared_token" \
+  --repos "demo.git,demo-b.git" --branch main --query "$needle" --context "$context" \
+  --iterations 1 --format json >"$work/warm-cross-tier.json" 2>"$work/warm-cross-tier.log" || {
+    echo "warm-up (cross-repo tier) failed:" >&2
+    cat "$work/warm-cross-tier.log" >&2
+    exit 1
+  }
+
+log "ARM D: cross-repo fan-out, direct to gitaly"
+"$work/bin/graft-bench" search --address "unix:$work/run/gitaly.sock" --token "$shared_token" \
+  --repos "demo.git,demo-b.git" --branch main --query "$needle" --context "$context" \
+  --iterations "$iterations" --format json >"$work/cross-direct.json" 2>"$work/cross-direct.log" || {
+    echo "cross-repo direct arm failed:" >&2
+    cat "$work/cross-direct.log" >&2
+    exit 1
+  }
+cross_direct_median=$(jq -r '.median_duration / 1000000 | floor' "$work/cross-direct.json")
+cross_direct_matches=$(jq -r '.matches' "$work/cross-direct.json")
+cross_direct_cold=$(jq -r '.passes[0].duration / 1000000 | floor' "$work/warm-cross-direct.json")
+
+log "ARM E: cross-repo fan-out, through the cache tier"
+"$work/bin/graft-bench" search --address "unix:$work/run/cache.sock" --token "$shared_token" \
+  --repos "demo.git,demo-b.git" --branch main --query "$needle" --context "$context" \
+  --iterations "$iterations" --format json >"$work/cross-tier.json" 2>"$work/cross-tier.log" || {
+    echo "cross-repo tier arm failed:" >&2
+    cat "$work/cross-tier.log" >&2
+    exit 1
+  }
+cross_tier_median=$(jq -r '.median_duration / 1000000 | floor' "$work/cross-tier.json")
+cross_tier_cold=$(jq -r '.passes[0].duration / 1000000 | floor' "$work/warm-cross-tier.json")
+
+
 log "Comparison ($iterations passes, steady state)"
 echo "  local rg on the clone:      median ${local_median} ms"
 echo "  remote direct to gitaly:    median ${direct_median} ms (cold pass ${direct_cold} ms)"
@@ -243,6 +327,18 @@ fi
 if [ "$tier_median" -gt 0 ] && [ "$direct_median" -gt 0 ]; then
   ratio=$(jq -cn --argjson d "$direct_median" --argjson c "$tier_median" '(($d / $c) * 100 | floor) / 100')
   echo "  direct / tier: ${ratio}x (the proxy hop)"
+fi
+
+echo "  --- cross-repo fan-out: two independent repositories, one query ---"
+echo "  remote direct to gitaly:    median ${cross_direct_median} ms (cold pass ${cross_direct_cold} ms, ${cross_direct_matches} matches)"
+echo "  remote via cache tier:      median ${cross_tier_median} ms (cold pass ${cross_tier_cold} ms)"
+if [ "$cross_direct_median" -gt 0 ] && [ "$direct_median" -gt 0 ]; then
+  ratio=$(jq -cn --argjson d "$direct_median" --argjson c "$cross_direct_median" '(($d / $c) * 100 | floor) / 100')
+  echo "  direct / cross-repo:  ${ratio}x"
+fi
+if [ "$cross_tier_median" -gt 0 ] && [ "$cross_direct_median" -gt 0 ]; then
+  ratio=$(jq -cn --argjson d "$cross_direct_median" --argjson c "$cross_tier_median" '(($d / $c) * 100 | floor) / 100')
+  echo "  direct / tier (cross-repo):  ${ratio}x"
 fi
 
 log "Done — work directory kept: $work"

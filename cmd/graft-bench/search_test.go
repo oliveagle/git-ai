@@ -41,18 +41,18 @@ func TestRunSearchMeasuresTheBranch(t *testing.T) {
 	require.Zero(t, code, "stderr: %s", stderr.String())
 
 	var got struct {
-		Branch  string      `json:"branch"`
-		Tip     string      `json:"tip"`
-		Query   string      `json:"query"`
-		Iterations int      `json:"iterations"`
-		Passes  []struct {
+		Branch     string `json:"branch"`
+		Tip        string `json:"tip"`
+		Query      string `json:"query"`
+		Iterations int    `json:"iterations"`
+		Passes     []struct {
 			Duration time.Duration `json:"duration"`
 			Matches  int           `json:"matches"`
 		} `json:"passes"`
-		MinDuration  int64 `json:"min_duration"`
-		MaxDuration  int64 `json:"max_duration"`
+		MinDuration int64 `json:"min_duration"`
+		MaxDuration int64 `json:"max_duration"`
 		Median      int64 `json:"median_duration"`
-		Matches       int  `json:"matches"`
+		Matches     int   `json:"matches"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(stdout.String()), &got))
 	require.Equal(t, "bench-search", got.Branch)
@@ -78,4 +78,108 @@ func TestRunSearchRequiresTheRequiredFlags(t *testing.T) {
 	code := runSearch(ctx, []string{}, &stdout, &stderr)
 	require.Equal(t, 2, code)
 	require.Contains(t, stderr.String(), "needs --address")
+}
+
+// TestRunSearchWithReposMeasuresEveryRepo runs the land path on two
+// repositories and times the searches the way --repos does: one concurrent
+// fan-out over both repositories per pass. The matches are the sum of both
+// repositories, in the order --repos gave them, and the duration of the pass
+// is the duration of the fan-out.
+func TestRunSearchWithReposMeasuresEveryRepo(t *testing.T) {
+	t.Parallel()
+
+	addr, ctx, storage, repoA := startBenchServer(t)
+	relPathB := "bench-search-b"
+	require.NoError(t, createRepository(ctx, addr, benchToken, storage, relPathB))
+
+	client, err := sdk.Dial(ctx, addr, sdk.WithStorage(storage), sdk.WithToken(benchToken))
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+
+	_, err = Run(ctx, Config{Agents: 2, ChangesPerAgent: 2, Mode: ModeLand, Seed: 1, Branch: "bench-search"}, NewSDKBackend(client, repoA))
+	require.NoError(t, err)
+	_, err = Run(ctx, Config{Agents: 2, ChangesPerAgent: 2, Mode: ModeLand, Seed: 1, Branch: "bench-search"}, NewSDKBackend(client, relPathB))
+	require.NoError(t, err)
+
+	var stdout, stderr strings.Builder
+	code := runSearch(ctx, []string{
+		"--address", addr,
+		"--token", benchToken,
+		"--repos", repoA + "," + relPathB,
+		"--branch", "bench-search",
+		"--query", "change 1",
+		"--iterations", "2",
+		"--format", "json",
+	}, &stdout, &stderr)
+	require.Zero(t, code, "stderr: %s", stderr.String())
+
+	var got struct {
+		Branch         string   `json:"branch"`
+		Repos          []string `json:"repos"`
+		Tips           []string `json:"tips"`
+		Query          string   `json:"query"`
+		Matches        int      `json:"matches"`
+		MatchesPerRepo []int    `json:"matches_per_repo"`
+		Passes         []struct {
+			Duration time.Duration `json:"duration"`
+			Matches  int           `json:"matches"`
+			Repos    []struct {
+				Name     string `json:"name"`
+				CommitID string `json:"commit_id"`
+				Matches  int    `json:"matches"`
+			} `json:"repos"`
+		} `json:"passes"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(stdout.String()), &got))
+	require.Equal(t, "bench-search", got.Branch)
+	require.Equal(t, []string{repoA, relPathB}, got.Repos, "the repositories keep the flag order")
+	require.Len(t, got.Tips, 2)
+	require.NotEmpty(t, got.Tips[0])
+	require.NotEmpty(t, got.Tips[1])
+	require.Equal(t, "change 1", got.Query)
+	require.Len(t, got.Passes, 2)
+	require.Len(t, got.MatchesPerRepo, 2)
+	for _, p := range got.Passes {
+		require.Len(t, p.Repos, 2, "a pass must carry one entry per repository")
+		require.Equal(t, repoA, p.Repos[0].Name)
+		require.Equal(t, relPathB, p.Repos[1].Name)
+		total := 0
+		for _, r := range p.Repos {
+			require.Greater(t, r.Matches, 0, "every repository must match the query")
+			require.NotEmpty(t, r.CommitID)
+			total += r.Matches
+		}
+		require.Equal(t, total, p.Matches, "a pass's match count is the sum over the repositories")
+	}
+	last := got.Passes[len(got.Passes)-1]
+	require.Equal(t, last.Matches, got.Matches, "matches is the last pass' total")
+	require.Equal(t, last.Repos[0].Matches, got.MatchesPerRepo[0])
+	require.Equal(t, last.Repos[1].Matches, got.MatchesPerRepo[1])
+	require.Greater(t, got.Matches, 0)
+}
+
+// TestRunSearchRequiresRepoOrRepos checks the flag validation for the
+// --repo/--repos split.
+func TestRunSearchRequiresRepoOrRepos(t *testing.T) {
+	ctx := context.Background()
+
+	var stdout, stderr strings.Builder
+	code := runSearch(ctx, []string{"--address", "unix:/tmp/nope.sock", "--branch", "b", "--query", "q"}, &stdout, &stderr)
+	require.Equal(t, 2, code)
+	require.Contains(t, stderr.String(), "one of --repo or --repos")
+
+	code = runSearch(ctx, []string{"--address", "unix:/tmp/nope.sock", "--branch", "b", "--query", "q", "--repo", "r", "--repos", "r"}, &stdout, &stderr)
+	require.Equal(t, 2, code)
+	require.Contains(t, stderr.String(), "mutually exclusive")
+
+	code = runSearch(ctx, []string{"--address", "unix:/tmp/nope.sock", "--branch", "b", "--query", "q", "--repos", ""}, &stdout, &stderr)
+	require.Equal(t, 2, code)
+	require.Contains(t, stderr.String(), "at least one repository")
+}
+
+// TestParseRepos checks dedup, order and empty-entry handling.
+func TestParseRepos(t *testing.T) {
+	require.Equal(t, []string{"a", "b", "c"}, parseRepos(reposList{"a,b", "c,a"}))
+	require.Equal(t, []string{"a", "b"}, parseRepos(reposList{"a", "b", "a"}))
+	require.Empty(t, parseRepos(reposList{"", " , "}))
 }

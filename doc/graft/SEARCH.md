@@ -241,3 +241,11 @@ The search workload itself (one query, one commit, N passes, the same options)
 is measured by `graft-bench search`, and the comparison is driven by
 `examples/graft/search-compare.sh` (host) and
 `examples/graft/search-compare-container.sh` (container).
+
+`graft-bench search --repos` measures the cross-repository fan-out: one pass
+per N repositories, one concurrent `SearchCode` stream per repository, the
+wall time of the fan-out, the summed match count and the per-repository
+detail. Results are not merged — each pass carries one match count per
+repository — and nothing is combined, which is the honest shape of the
+fan-out. The measurement is recorded in the cross-repo section of
+[BENCH.md](BENCH.md#cross-repo-search-comparison--2026-11-30-host-and-containerized).
