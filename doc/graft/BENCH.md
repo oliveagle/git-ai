@@ -613,6 +613,36 @@ planned conflicts under contention, with the classic arm losing changes at
 both phases — the comparison's core finding is unchanged at the current head,
 and the tier's reads (2.5x) and seed act are unchanged in kind.
 
+### The fresh containerized run — the search-work tree (seed 7)
+
+2026-12-01, seed 7, 20 agents x 5 changes, `dev-compare-container.sh`, the
+same isolation and defaults as the record above — with `--network=none` on
+the container (the same isolation the search ladder uses), at the head of
+the branch with the search ladder in it. The run's shape is:
+
+- Phase 1 (consistency, conflict-rate 0): the local arm landed **80/100**
+  (20 failed at the default 20-attempt budget — the classic path's own
+  retry loop, 12.78 attempts per landed change) against the remote arm's
+  **100/100** at 1.00 attempts per landed change. The two trees differ —
+  the local one is missing the 20 changes it never landed, which is the
+  documented cost of the classic path at this scale at the default budget.
+- Phase 2 (contention, conflict-rate 0.25, 0.24 observed): the local arm
+  landed **65/100** (35 failed, 24 conflicts) at 783 attempts (12.05 per
+  landed change) — 26.3 s — against the remote arm's **76/100** (24 failed,
+  all planned conflicts) at 76 attempts (1.00 per landed change) — 2.7 s.
+- Phase 3 (reads): the tier served the development read at a median of
+  **2 ms against 6 ms direct Gitaly (3x)**, `hit_rate 0.833`, `object_hits 385`,
+  `tree_hits 5`.
+- Phase 3b (the seed act): the snapshot wrote **100 objects** (5,459 bytes,
+  0 missing); a fresh seeded tier served the read at **2 ms** with
+  `seeded_objects 100`, `object_misses 0`, `seed_corrupt 0`.
+
+The comparison's core finding is unchanged at the head: the remote path
+lands the complete tree, the classic path loses changes at both phases, and
+the tier's reads and seed act are unchanged in kind. The network lock costs
+nothing — the whole comparison ran with no network and no host filesystem
+visibility.
+
 ### The reliability ablation — the retry budget
 
 `--max-attempts 100` makes the classic path converge in the consistency phase
