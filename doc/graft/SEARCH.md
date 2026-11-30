@@ -169,21 +169,39 @@ revision. The flag is repeatable and comma-separated, so `--repos a,b` and
 The cache tier serves `GetObjects` and the health service; `SearchCode` is
 not one of the RPCs the tier serves. A search over the tier is forwarded to
 the upstream unchanged — the same git-grep, on the same upstream server, at
-the same cost. The tier does not accelerate searches, and it does not cache
-search results: the proto allows per-commit caching of the results as derived
-data, but neither the tier nor the server implements that yet. A search made
-through the tier is therefore never faster than a direct one — the tier adds
-a proxy hop, it does not add acceleration. Note that the tier also cannot
-serve a search signed by an agent without its own `--token`: such a request
-is forwarded upstream uncached.
+the same cost, plus a proxy hop. The server's result cache (see "Result cache"
+below) applies to a search made over the tier exactly as to a direct one.
+Note that the tier also cannot serve a search signed by an agent without its
+own `--token`: such a request is forwarded upstream uncached.
+
+## Result cache
+
+A complete search result is cached in memory: the server holds complete
+results keyed on the commit, the query, the flags, the paths, the limit and
+the context lines, and replays them on a later identical request. git grep
+is deterministic for a commit and an option set, so a complete result is
+never stale; a miss simply recomputes it. Results cut short by the time
+budget are never cached, or a partial result would poison the next
+identical call.
+
+- The cache is bounded by 32 MiB of encoded results and 256 entries. It is
+  in-memory only — per server process and empty after a restart.
+- The cache key is content-based, not repository-based: the same commit
+  reached through two repositories shares its result.
+- A cached result replays the exact same stream: same batches, the commit ID
+  on the first message, the truncated flag on the last one.
+- A cached entry replays only its own exact options: changing the limit, the
+  context lines, the paths or the flags is a new lookup, never a replay of a
+  shorter result.
 
 ## Limitations
 
-- There is no index. Every call runs git grep over the tree of the commit, so
-  the cost grows with the size of the repository; the time budget (`timeout`)
-  bounds it, and a search that runs out of time returns partial results with
-  `truncated` set. The proto allows the server to cache results per commit;
-  the server does not do that yet.
+- There is no index. Every search that is not served by the result cache
+  runs git grep over the tree of the commit, so the cost grows with the size
+  of the repository; the time budget (`timeout`) bounds it, and a search
+  that runs out of time returns partial results with `truncated` set. The
+  result cache covers complete results; it keeps a search fast when the same
+  commit is searched repeatedly, with the same options.
 - For context lines, the server reads the whole blob of each file with a match
   into memory. A very large text file with a match costs its full size in
   memory for the duration of that file. It also lists the blobs of the searched
