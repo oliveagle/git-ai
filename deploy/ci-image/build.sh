@@ -53,7 +53,7 @@ done
 
 mkdir -p "$work/context/tools/graft-agents"
 cp "$work/graft" "$work/context/graft"
-cp -r /usr/local/go "$work/context/go-dir"
+cp -rL /usr/local/go "$work/context/go-dir"
 cp "$work/ole-utils-ci" "$work/context/ole-utils-ci"
 cp "$work/gomut" "$work/context/gomut"
 cp "$repo/go.mod" "$repo/go.sum" "$work/context/"
