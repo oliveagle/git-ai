@@ -201,6 +201,43 @@ curl -s http://127.0.0.1:9236/stats
 `object_hits` grows when a read is served from memory. A second clone of the
 same tip is a typical example.
 
+## 11. Scratches
+
+Most work is not a project: an agent writes a small tool — a few scripts — or
+an HTML report, saves it, and is done. A **scratch** is that: a temporary
+workspace with a bare UUID name — never a .git name — and a short
+life (doc/graft/PLAN17.md). A scratch is not a repository: it has no mirror
+requirement and none of the attributes of a formal repository. An agent
+creates one and works in it like a temporary library, exports it when it is
+done; an operator publishes it to the object store or promotes it to a
+formal repository; and the sweep of the job layer archives it once it
+expires, never directly deleting it.
+
+```shell
+# An agent creates a scratch and lands a change on it.
+graft scratch create --ttl 24h          # <uuid>, with an initial commit
+graft clone ADDR <uuid> workdir
+# ... write tool.sh ...
+graft commit -C workdir -m "Add tool" --land main
+
+# The operator packages it, publishes it and promotes it.
+graft scratch export <uuid> -o tool.tar
+graft scratch publish <uuid>          # key: artifacts/<uuid>/<commit>.tar
+graft scratch promote <uuid>          # formal: takes the mirror policy, wired to CI
+```
+
+`create`, `list` and `export` are on the agent allowlist; `publish` and
+`promote` are operator actions. The published archive is served by the
+observer at the key it returns, and an expired scratch is archived by
+`graft scratch sweep` (the `graft-scratch-sweep` job).
+
+The whole loop — two agents collaborating on one scratch, an HTML report as its
+content, the export, the publish, the observer serving the archive over HTTP, the
+promote (wired to CI: the pipeline file landed), and the sweep of a short-lived scratch — runs end to end in one
+self-contained script, `examples/graft/scratch-report.sh`. It starts a standalone Gitaly with the storage
+core, two named agents and the observer, walks the lifecycle and fails nonzero when
+any step is wrong; nothing outside the work directory is written.
+
 ## Next steps
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) explains how the pieces interact.

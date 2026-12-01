@@ -357,3 +357,14 @@ func TestWithS3DefaultChecksumCalculation(t *testing.T) {
 		})
 	}
 }
+
+// TestWriteBufferSizeAboveS3PartMinimum pins the part size of a multipart
+// upload: S3 and its compatible providers reject every part smaller than
+// 5 MiB with EntityTooSmall, so a buffer below the minimum fails every large
+// object to upload. The constant is deliberately larger than the minimum,
+// not just at it, so the writer cannot drift below it by a rounding change.
+func TestWriteBufferSizeAboveS3PartMinimum(t *testing.T) {
+	const s3MinPartBytes = 5 * 1024 * 1024
+	require.GreaterOrEqual(t, writeBufferSize, s3MinPartBytes,
+		"the multipart part size must be at or above the 5 MiB S3 minimum")
+}

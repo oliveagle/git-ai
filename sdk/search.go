@@ -68,38 +68,85 @@ type SearchMatch struct {
 // It fails with InvalidArgument for invalid options or an invalid regular
 // expression, and with NotFound when the revision does not name a commit.
 func (r *Repo) SearchCode(ctx context.Context, opts SearchOptions) (matches []SearchMatch, commitID string, truncated bool, err error) {
+	matches, commitID, truncated, _, err = r.SearchCodeDetailed(ctx, opts)
+	return matches, commitID, truncated, err
+}
+
+// SearchCodeDetailed is SearchCode with one extra fact: servedFromCache, true when the
+// server replayed the result from its in-memory cache rather than recomputing it.
+// The two results are identical in every other respect.
+func (r *Repo) SearchCodeDetailed(ctx context.Context, opts SearchOptions) (matches []SearchMatch, commitID string, truncated bool, servedFromCache bool, err error) {
+	matches = make([]SearchMatch, 0, 64)
+	commitID, truncated, servedFromCache, err = r.StreamSearchCode(ctx, opts, func(m SearchMatch) (bool, error) {
+		matches = append(matches, m)
+		return false, nil
+	})
+	if err != nil {
+		return nil, "", false, false, err
+	}
+	return matches, commitID, truncated, servedFromCache, nil
+}
+
+// StreamSearchCode streams the matches of a search as the server produces
+// them, calling onMatch once per match, and returns the identity of the
+// stream at the end: the commit ID of the searched revision, whether the
+// results were cut short by the result limit or the server's time budget,
+// and whether the server replayed the result from its in-memory cache rather
+// than recomputing it. Having no match is not an error.
+//
+// onMatch returns stop == true to end the stream early: the remaining matches
+// are not seen and truncated is false — the server never said the results
+// were cut short, the caller stopped early — with commitID and
+// servedFromCache reported as they arrived. On a callback error the stream is
+// aborted and the error returned (with commitID and servedFromCache reported
+// as they arrived). onMatch is not called concurrently and must not call the
+// SDK on the same connection in the same goroutine.
+//
+// It fails with InvalidArgument for invalid options or an invalid regular
+// expression, and with NotFound when the revision does not name a commit.
+func (r *Repo) StreamSearchCode(ctx context.Context, opts SearchOptions, onMatch func(m SearchMatch) (stop bool, err error)) (commitID string, truncated, servedFromCache bool, err error) {
+	if onMatch == nil {
+		return "", false, false, status.Error(codes.InvalidArgument, "onMatch is required")
+	}
 	req, err := opts.request(r.repository())
 	if err != nil {
-		return nil, "", false, err
+		return "", false, false, err
 	}
 
 	stream, err := gitalypb.NewSearchServiceClient(r.client.conn).SearchCode(ctx, req)
 	if err != nil {
-		return nil, "", false, err
+		return "", false, false, err
 	}
 
 	for {
 		msg, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
-			return matches, commitID, truncated, nil
+			return commitID, truncated, servedFromCache, nil
 		}
 		if err != nil {
-			return nil, "", false, err
+			return commitID, truncated, servedFromCache, err
 		}
 
 		if commitID == "" {
 			commitID = msg.GetCommitId()
 		}
+		servedFromCache = servedFromCache || msg.GetServedFromCache()
 		truncated = truncated || msg.GetTruncated()
 
 		for _, m := range msg.GetMatches() {
-			matches = append(matches, SearchMatch{
+			stop, cbErr := onMatch(SearchMatch{
 				Path:   string(m.GetPath()),
 				Line:   int(m.GetLineNumber()),
 				Text:   string(m.GetLine()),
 				Before: byteStrings(m.GetPrecedingLines()),
 				After:  byteStrings(m.GetFollowingLines()),
 			})
+			if cbErr != nil {
+				return commitID, truncated, servedFromCache, cbErr
+			}
+			if stop {
+				return commitID, false, servedFromCache, nil
+			}
 		}
 	}
 }

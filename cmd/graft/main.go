@@ -128,6 +128,7 @@ func commandTable() map[string]command {
 		"gate":    gateCommand(),
 		"green":   greenCommand(),
 		"mirror":  mirrorCommand(),
+		"scratch": scratchCommand(),
 		"upgrade": upgradeCommand(),
 		"version": {run: cmdVersion},
 	}
@@ -318,7 +319,7 @@ commands:
   blame PATH             attribute each line of a file (--rev)
   history PATH           list commits that changed a path (--rev, --limit)
   cat REV:PATH           print a file at a revision
-  search QUERY           search file contents (--regex, -i, --path, --context, -n, --rev, --json)
+  search QUERY           search file contents (--regex, -i, --path, --repos, --context, -n, --rev, --json)
   review SUBCOMMAND      create, show, list, comment, approve, request-changes, update, close (--branch, --title, --json)
   storage SUBCOMMAND     import, state, verify, checkpoint, archive, unarchive, purge, gc and delete-conflicting-ref
                          a repository in the storage core; archived and gc --removed for a storage (--connectivity,

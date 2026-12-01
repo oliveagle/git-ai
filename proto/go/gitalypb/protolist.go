@@ -30,6 +30,7 @@ var GitalyProtos = []string{
 	"remote.proto",
 	"repository.proto",
 	"review.proto",
+	"scratch.proto",
 	"search.proto",
 	"server.proto",
 	"service_config.proto",

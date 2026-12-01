@@ -87,6 +87,21 @@ func (s *server) SearchCode(req *gitalypb.SearchCodeRequest, stream gitalypb.Sea
 		return structerr.NewInternal("resolving revision: %w", err)
 	}
 
+	// A complete result for the same commit and options is never stale: it is
+	// deterministic derived data, so a replay is as good as a recompute.
+	key := cachedSearchKey{
+		commitID:      commitID.String(),
+		query:         req.GetQuery(),
+		regex:         req.GetRegex(),
+		caseSensitive: req.GetCaseSensitive(),
+		paths:         joinPaths(paths),
+		maxResults:    limit,
+		contextLines:  contextLines,
+	}
+	if cached, ok := s.results.get(key); ok {
+		return s.replay(stream, cached)
+	}
+
 	searchCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -108,12 +123,13 @@ func (s *server) SearchCode(req *gitalypb.SearchCodeRequest, stream gitalypb.Sea
 
 	var (
 		records   = bufio.NewReaderSize(cmd, 64*1024)
-		files     = newContextReader(searchCtx, repo, commitID.String(), paths, contextLines)
+		files     = newContextReader(searchCtx, repo, commitID.String(), contextLines)
 		pending   []*gitalypb.SearchCodeResponse_Match
 		pendingSz int
 		count     int
 		truncated bool
 		readErr   error
+		collected []*gitalypb.SearchCodeResponse_Match
 	)
 
 	for {
@@ -163,6 +179,7 @@ func (s *server) SearchCode(req *gitalypb.SearchCodeRequest, stream gitalypb.Sea
 
 		pending = append(pending, match)
 		pendingSz += size
+		collected = append(collected, match)
 		count++
 
 		if len(pending) == matchBatchSize {
@@ -186,9 +203,11 @@ func (s *server) SearchCode(req *gitalypb.SearchCodeRequest, stream gitalypb.Sea
 		return structerr.NewCanceled("search canceled: %w", err)
 	}
 
+	completed := false
 	switch {
 	case truncated:
 		// The result limit was reached; git grep was stopped on purpose.
+		completed = true
 	case timedOut && (waitErr != nil || readErr != nil):
 		// The time budget ran out before the search completed: report what was found so far.
 		truncated = true
@@ -200,6 +219,7 @@ func (s *server) SearchCode(req *gitalypb.SearchCodeRequest, stream gitalypb.Sea
 		switch {
 		case ok && status == 1:
 			// git grep exits with 1 when nothing matched.
+			completed = true
 		case ok && status == 128 && req.GetRegex():
 			return structerr.NewInvalidArgument("invalid regular expression").
 				WithMetadata("stderr", stderr.String())
@@ -207,16 +227,31 @@ func (s *server) SearchCode(req *gitalypb.SearchCodeRequest, stream gitalypb.Sea
 			return structerr.NewInternal("git grep: %w", waitErr).
 				WithMetadata("stderr", stderr.String())
 		}
+	default:
+		// Complete: every match was read and git grep exited cleanly.
+		completed = true
+	}
+
+	if completed {
+		// Cache complete results: they are deterministic. Partial results (cut
+		// short by the time budget) are never cached.
+		s.results.put(key, &cachedSearchResult{
+			commitID:  commitID.String(),
+			matches:   collected,
+			truncated: truncated,
+		})
 	}
 
 	return sender.send(pending, truncated)
 }
 
-// matchSender sends SearchCodeResponse messages. The commit ID is only set on the first message.
+// matchSender sends SearchCodeResponse messages. The commit ID is only set on the first message,
+// and so is the served_from_cache flag when the result was replayed from the cache.
 type matchSender struct {
-	stream   gitalypb.SearchService_SearchCodeServer
-	commitID string
-	sent     bool
+	stream    gitalypb.SearchService_SearchCodeServer
+	commitID  string
+	sent      bool
+	fromCache bool
 }
 
 func (m *matchSender) send(matches []*gitalypb.SearchCodeResponse_Match, truncated bool) error {
@@ -226,6 +261,7 @@ func (m *matchSender) send(matches []*gitalypb.SearchCodeResponse_Match, truncat
 	}
 	if !m.sent {
 		response.CommitId = m.commitID
+		response.ServedFromCache = m.fromCache
 		m.sent = true
 	}
 

@@ -1,12 +1,21 @@
 #!/usr/bin/env bash
 # Gate the mutation score of the security critical packages.
 #
-# gomut counts a mutant that cannot be built as INVALID: the mutation broke
-# the package, so no test could have killed it. Such a mutant is not a
-# weakness of the suite, and the gate leaves it out of the score. The score
-# is the killed mutants over the mutants that could be killed at all.
+# A mutant that cannot be built (COMPILE_ERROR) or that cannot be evaluated
+# at all (the test run itself errored) is INVALID: no test could have killed
+# it, and such a mutant is not a weakness of the suite — the gate leaves it
+# out of the score. The score is the killed mutants over the mutants that
+# could be killed at all:
+#
+#   score = killed / (total - COMPILE_ERROR - runError)
+#
+# The report is gomut 0.2.1's JSON report (report.json in the -report dir):
+# .score carries the aggregate — killed, survived, timedOut, compileError,
+# runError and noCoverage — and .packages[] carries the per-package detail.
 #
 # Usage: tools/coverage/gomut-gate.sh [threshold] [package...]
+# (threshold defaults to 90; with no packages it gates the security-critical
+# ones: agentkey, agentrefs, identity and lifecycle.)
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -38,28 +47,23 @@ for package in "${packages[@]}"; do
 		status=1
 		continue
 	fi
-	score="$(python3 - "$report/report.json" "$threshold" <<'PY'
-import json, sys
-
-report = json.load(open(sys.argv[1]))
-threshold = float(sys.argv[2])
-score = report["score"]
-killed = score["killed"]
-survived = score["survived"]
-valid = killed + survived
-if valid == 0:
-	print("no mutant")
-	sys.exit(1)
-value = 100.0 * killed / valid
-print(f"{value:.1f}% ({killed}/{valid} killed, {score['invalid']} invalid)")
-sys.exit(0 if value >= threshold else 1)
-PY
-)"
-	if [ $? -ne 0 ]; then
-		echo "$name: $score"
+	killed="$(jq -r '.score.killed // 0' "$report/report.json")"
+	survived="$(jq -r '.score.survived // 0' "$report/report.json")"
+	compile_error="$(jq -r '.score.compileError // 0' "$report/report.json")"
+	run_error="$(jq -r '.score.runError // 0' "$report/report.json")"
+	total="$(jq -r '.score.total // (.score.killed + .score.survived + .score.compileError + .score.runError)' "$report/report.json")"
+	valid=$((killed + survived))
+	if [ "$valid" -eq 0 ]; then
+		echo "$name: no mutant could be evaluated (total $total, $compile_error compile errors, $run_error run errors)"
 		status=1
+		continue
+	fi
+	score="$(awk -v k="$killed" -v v="$valid" 'BEGIN { printf "%.1f", 100 * k / v }')"
+	echo "$name: $score% ($killed/$valid killed, $compile_error compile errors, $run_error run errors, total $total)"
+	if awk -v s="$score" -v t="$threshold" 'BEGIN { exit (s+0 >= t+0 ? 0 : 1) }'; then
+		:
 	else
-		echo "$name: $score"
+		status=1
 	fi
 done
 

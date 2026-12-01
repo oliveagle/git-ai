@@ -9,8 +9,11 @@ machine.
 ## What Graft is not
 
 - **Not a hosting product.** Graft has no web UI, no issues, no merge request
-  review workflow and no CI. It is a Git-compatible server with extra RPCs and
-  a command-line client for agent workspaces.
+  review workflow and no CI of its own — it is a Git-compatible server with
+  extra RPCs and a command-line client for agent workspaces. The CI a
+  repository runs is configured in the repository itself (for a scratch, landed
+  by `graft scratch promote`), and executed by an external CI system, not
+  by graft.
 - **Not a replacement for GitLab.** Standalone mode removes the dependency on
   GitLab for access checks and hooks. It does not provide GitLab's features.
 - **Not a Scion implementation.** Graft adopts ideas from Anthropic's article
@@ -205,6 +208,44 @@ Git hooks use private.
 - Creating a repository (`graft repo create`, `Repo.Create` in the SDK) needs
   the shared token: agents may not create repositories. In shadow mode the new
   repository is not tracked until `graft storage import`.
+- A **scratch** (doc/graft/PLAN17.md) is the one creation an agent may
+  perform: `graft scratch create` makes a scratch whose name is a bare
+  UUID and whose life is a TTL. A scratch is not a repository: it is a temporary
+  workspace, and what is relaxed is the naming, the lifecycle and the mirror
+  requirement, not the security — it is writable only through the reference
+  policy, readable by the same rules, and tracked by the same storage core as
+  a formal repository. The name cannot be chosen (a bare UUID is
+  generated, never a .git name), an existing repository can never be turned
+  into a scratch (`kind` is written at creation), and only `PromoteScratch`
+  changes it back.
+  A scratch is exempt from the mirror policy; a promoted one takes the policy
+  from its first push on. There is no rename on promotion: the relative path
+  (the UUID) stays, and renaming under a proper name is a future step.
+  A scratch is also never a repository of the observer: the fleet
+  views of the observer (the snapshot, the nodes, the counters and the events)
+  count formal repositories only, so a scratch is never shown as one. After
+  promotion the repository is shown like any formal repository.
+  On promotion the repository is wired to CI: `graft scratch promote` lands a
+  `.woodpecker.yaml` on the branch HEAD points to, with the server address and
+  the relative path of the promoted repository substituted into the file. The
+  pipeline is the repo-carried config: the file is checked in, edited and owned
+  by the repository, and the operator may tune it (the address, the image, the
+  build steps) before the first push. The landed file is a placeholder: its
+  build step exits 1 on purpose until the operator inserts the real build
+  steps, so the pipeline is red at birth and no checkpoint is published for a
+  tree that was never tested; the checkpoint step enters the materialized
+  workspace and sets the checkpoint there, never with --repo, so the
+  whole-tree check runs. If the branch cannot be committed to —
+  the branch policy denies the push, for example — the promote still flips the
+  kind and the CLI reports the wiring failure with both facts; the operator
+  lands the file by hand once the policy allows it. A required mirror policy
+  adds a precondition to the wiring's own land: the promoted repository takes
+  the policy from its first push on, so it needs a mirror target registered
+  (`graft mirror queue add`) before the wiring commit can be landed. An
+  already-present `.woodpecker.yaml` is kept as-is, not overwritten.
+  A server-side unified config — a pipeline file managed by the server instead
+  of the repository — is a possible future feature, isolated to an ops surface;
+  today the repo carries the file and the server does not template anything.
 - `graft clone` needs the branch to exist. An empty repository cannot be cloned:
   `graft repo create --initial-commit` gives it a first commit.
 - Durability of written objects assumes a local journaling filesystem, ext4 (in

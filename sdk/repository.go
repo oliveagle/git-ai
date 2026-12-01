@@ -92,8 +92,7 @@ func (r *Repo) HasReferences(ctx context.Context) (bool, error) {
 }
 
 // ReferenceExists reports whether the reference with the full name name (for
-// example refs/heads/main) exists, by its exact name. Like Create, it needs the
-// shared token.
+// example refs/heads/main) exists, by its exact name. An agent may call it.
 func (r *Repo) ReferenceExists(ctx context.Context, name string) (bool, error) {
 	if !strings.HasPrefix(name, "refs/") {
 		return false, status.Errorf(codes.InvalidArgument, "reference %q: want a full name below refs/", name)
@@ -110,7 +109,7 @@ func (r *Repo) ReferenceExists(ctx context.Context, name string) (bool, error) {
 
 // ZeroOID returns the zero object ID of the repository's object hash: as
 // CommitOptions.ExpectedOldOID it requires that the branch does not exist yet.
-// Like Create, it needs the shared token.
+// An agent may call it.
 func (r *Repo) ZeroOID(ctx context.Context) (string, error) {
 	resp, err := r.repositories().ObjectFormat(ctx, &gitalypb.ObjectFormatRequest{Repository: r.repository()})
 	if err != nil {

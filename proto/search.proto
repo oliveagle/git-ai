@@ -67,4 +67,8 @@ message SearchCodeResponse {
   // truncated is set on the last message when results were cut at
   // max_results or by the server's time budget.
   bool truncated = 3;
+  // served_from_cache is true when the results were replayed from
+  // the server's in-memory cache rather than recomputed. Only set on the
+  // first message.
+  bool served_from_cache = 4;
 }

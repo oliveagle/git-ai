@@ -1,0 +1,49 @@
+# Woodpecker CI for a repository whose source of truth is graft (git-ai).
+#
+# The two directions of the integration, in one pipeline:
+#
+#   graft -> CI   the build materializes the build's commit *from graft*
+#                 (`graft clone --at $CI_COMMIT_SHA`), so the tree that is
+#                 tested is the tree graft landed. The mirror on Gitea exists
+#                 only to trigger the pipeline (doc/graft/MIRROR.md).
+#
+#   CI -> graft   the outcome goes back as the branch's verification
+#                 checkpoint (`graft green set`). A branch whose rule sets
+#                 `require_verified` takes no land until that checkpoint covers
+#                 it (doc/graft/BRANCHES.md).
+#
+# The token is never in this file: the runner mounts it read-only at
+# /run/graft/token (WOODPECKER_BACKEND_DOCKER_VOLUMES on the agent).
+when:
+  - event: push
+
+steps:
+  - name: graft-clone
+    image: graft-ci:6201788
+    environment:
+      GRAFT_ADDRESS: tcp://192.168.2.190:8076
+      GRAFT_REPO: woodpecker-smoke.git
+      GRAFT_TOKEN_FILE: /run/graft/token
+    commands:
+      - export GRAFT_TOKEN="$(cat "$GRAFT_TOKEN_FILE")"
+      - graft version | head -1
+      - graft clone "$GRAFT_ADDRESS" "$GRAFT_REPO" "$CI_WORKSPACE/graft-src" --at "$CI_COMMIT_SHA"
+      - test -f "$CI_WORKSPACE/graft-src/.woodpecker.yaml"
+      - echo "graft served commit $CI_COMMIT_SHA for $CI_REPO#$CI_PIPELINE_NUMBER"
+
+  - name: check
+    image: graft-ci:6201788
+    commands:
+      - cd "$CI_WORKSPACE/graft-src"
+      - test -f README.md
+      - echo "the build runs on the tree graft landed at $CI_COMMIT_SHA"
+
+  - name: checkpoint
+    image: graft-ci:6201788
+    environment:
+      GRAFT_TOKEN_FILE: /run/graft/token
+    commands:
+      - export GRAFT_TOKEN="$(cat "$GRAFT_TOKEN_FILE")"
+      - cd "$CI_WORKSPACE/graft-src"
+      - graft green set --branch "$CI_COMMIT_BRANCH" --commit "$CI_COMMIT_SHA"
+      - graft green show --branch "$CI_COMMIT_BRANCH"

@@ -11,9 +11,13 @@ import (
 type server struct {
 	gitalypb.UnimplementedSearchServiceServer
 	deps *service.Dependencies
+	// results is an in-memory cache of complete search results. git grep is
+	// deterministic for a commit and an option set, so a complete result is
+	// never stale; a miss simply recomputes it.
+	results *searchCache
 }
 
 // NewServer creates a new instance of the SearchService server.
 func NewServer(deps *service.Dependencies) gitalypb.SearchServiceServer {
-	return &server{deps: deps}
+	return &server{deps: deps, results: newSearchCache()}
 }

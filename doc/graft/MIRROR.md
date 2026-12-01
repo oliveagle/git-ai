@@ -86,9 +86,10 @@ graft mirror push --repo shop.git --url ... --branch main || true
 ```
 
 A push that fails after a successful land does not undo the land. The next
-scheduled run publishes what the failed run missed. Run the command from a cron
-job or a small supervisor as well as after lands; the schedule is the recovery
-point objective. A backup that is only pushed once, by hand, is not a fallback.
+scheduled run publishes what the failed run missed. Run the command from the
+job system of the node (see [JOBS.md](JOBS.md)) as well as after lands; the
+schedule is the recovery point objective. A backup that is only pushed once,
+by hand, is not a fallback.
 
 The mirror is downstream. If a traditional workflow commits to the mirror, the
 next run does not import that history silently. Import the change into Graft on
@@ -130,8 +131,8 @@ fails with the name of the variable, not with a secret, so the task of the
 history says what the operator has to put in the environment of the worker.
 
 The worker of this deployment, `deploy/host-scripts/mirror-queue-run.sh`, reads
-two host files when the environment is bare, so that cron needs no secret: the
-GitHub token from `~/.config/laya-workflow/github.token`
+two host files when the environment is bare, so that the job worker needs no
+secret: the GitHub token from `~/.config/laya-workflow/github.token`
 (`GITAI_GITHUB_TOKEN_FILE`) and the Gitea token from `tokens/gitea` under the
 deploy root (`GITAI_GITEA_TOKEN_FILE`). A variable that is already set wins,
 and a target of another host is served from the environment alone.
@@ -170,10 +171,12 @@ repository accepted meanwhile. Publish a mirror often enough that ordinary work
 does not reach the lag the policy warns about, or the warning — and from
 `deny_lag`, the refusal — becomes the normal answer to a push.
 
-`queue run` is the run of a cron job: the queue decides what is due, and the
-cron job decides how often the queue is looked at. `queue worker` is the
-same thing as a process: it publishes what is due, waits `--tick` and looks
-again, until it is interrupted.
+`queue run` is the run of a job: the queue decides what is due, and the
+job decides how often the queue is looked at. `queue worker` is the same
+thing as a process: it publishes what is due, waits `--tick` and looks again,
+until it is interrupted. The job of the node is a workflow of the Temporal
+server (see [JOBS.md](JOBS.md)), and the worker of the queue is the same code
+in both cases.
 
 The schedule of a target is its `--interval`. A target with an interval is
 published again when the interval has passed since the last run, and a target
@@ -187,6 +190,31 @@ a remote branch with unrelated history keeps that branch, the task of the run
 is `diverged`, and the run exits 1. Only a target that was given `--force`
 overwrites it, and that is a decision of a person, made once, on the target
 and not on the run.
+
+## The other direction: a remote that moved ahead
+
+The mirror is one-way: the queue publishes the storage core to a remote, and
+the queue never pulls. A remote that is worked on directly moves ahead of the
+storage core, and the queue then reports the target as `diverged` — it does
+not push commits it does not have, and the commits of the remote stay in the
+remote.
+
+The job `graft-remote-import` closes that loop (see [JOBS.md](JOBS.md)). It
+brings the commits of the remote into the storage core through a land, which
+is the only way the storage core moves a reference, and the objects of the
+remote end up in the object store of the storage core.
+
+Two things are worth knowing about it:
+
+- The objects of the remote are fetched into the repository of the server
+  *without* moving a reference. A fetch that moves the reference writes
+  behind the server's back: the database keeps the old commit, the repository
+  of the server has the new one, and the server then believes the branch is
+  already where the remote put it — the land answers "already landed" and the
+  database is never updated.
+- `graft storage import` does not move the references of a repository that is
+  imported already: it brings in the changelog and the reviews. It is the way
+  to register a repository, not the way to bring a remote in.
 
 ## Events, and the interval as the fallback
 
@@ -230,7 +258,7 @@ a quiet count is always a fact about the repository and never a guess.
 
 What this buys is the traffic of the queue, not its correctness. A mirror is
 still published at least every idle interval, and a repository that changes
-is published within the tick of the worker — a minute, for a cron job that
+is published within the tick of the worker — a minute, for a job that
 runs every minute. The lag the mirror policy warns about is therefore the
 lag of the *active* interval, not of the idle one: a repository that nobody
 touches cannot fall behind, because nothing lands on it.

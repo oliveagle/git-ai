@@ -91,6 +91,7 @@ type Config struct {
 	// MaxBytes bounds the in-memory LRU. Required.
 	MaxBytes int64
 	// DiskDir enables the on-disk object store. Only valid for TierCache.
+	// Only objects live in the disk store; tree listings are in-memory only by design.
 	DiskDir string
 	// DiskMaxBytes bounds the on-disk store. When it is exceeded, the oldest
 	// objects are evicted first. Defaults to DefaultDiskMaxBytes.
@@ -490,7 +491,9 @@ func (s *Server) sendObject(stream gitalypb.ObjectService_GetObjectsServer, oid 
 }
 
 // GetTree lists a tree. Listings are cached only when tree_oid selects the
-// tree, because a tree ID is immutable. Revision-based requests are forwarded.
+// tree, because a tree ID is immutable; revision-based requests are forwarded.
+// Listings are cached in the in-memory LRU only (never on disk): the on-disk
+// store holds objects only.
 func (s *Server) GetTree(req *gitalypb.GetTreeRequest, stream gitalypb.ObjectService_GetTreeServer) error {
 	ctx := stream.Context()
 

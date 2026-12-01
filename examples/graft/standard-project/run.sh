@@ -93,14 +93,14 @@ as_operator() {
 # access policy lets update main. It holds the shared token too, for the
 # checkpoint, which only the operator may move.
 queue() {
-  local scratch
-  scratch=$(mktemp -d "$work/q.XXXXXX")
+  local q_dir
+  q_dir=$(mktemp -d "$work/q.XXXXXX")
   (
     cd "$work/shop" || exit 2
     GRAFT_TOKEN="$(cat "$work/tokens/ci")" \
       GRAFT_USER=ci \
       GRAFT_AUTHOR="ci <ci@example.com>" \
-      BRANCH=main REPO=shop.git WORK="$scratch" GRAFT_BIN="$bin/graft" \
+      BRANCH=main REPO=shop.git WORK="$q_dir" GRAFT_BIN="$bin/graft" \
       GRAFT_OPERATOR_TOKEN="$shared" "$here/ci/merge-queue.sh"
   )
 }
@@ -288,10 +288,10 @@ log "3d. a checkpoint certified by the unit suite alone does not carry the land"
   result=$(as_agent builder "$bin/graft" land --dry-run --timestamp "$timestamp")
   note "the result the land would produce:"
   note "$result"
-  scratch=$(mktemp -d "$work/q.XXXXXX")
-  as_agent builder "$bin/graft" clone "$GRAFT_ADDRESS" shop.git "$scratch/verify" --at "$result"
+  verify_dir=$(mktemp -d "$work/q.XXXXXX")
+  as_agent builder "$bin/graft" clone "$GRAFT_ADDRESS" shop.git "$verify_dir/verify" --at "$result"
   (
-    cd "$scratch/verify"
+    cd "$verify_dir/verify"
     note "a careless CI publishes the checkpoint with the unit suite alone:"
     as_operator "$bin/graft" green set --branch main --commit "$result" --suite unit
   )

@@ -830,3 +830,42 @@ ${GOVULNCHECK}:       TOOL_PACKAGE = golang.org/x/vuln/cmd/govulncheck
 
 ${BENCHMARK_REPO}:
 	${GIT} clone --mirror ${GIT_QUIET} https://gitlab.com/gitlab-org/gitlab.git $@
+
+## The quality gate (ole-utils-ci): the two environments the tool defines,
+## wired here so every actor runs the same command in the same mode.
+## gate-fast is the dev loop — the smoke test; gate is the verdict.
+## NOTE: the full gate is red on today's tree (complexity/file-length budgets
+## exceeded in existing files, the coverage gate broken by a tool side effect);
+## do not flip the CI job on until the findings below are fixed.
+
+.PHONY: gate-fast
+## gate-fast: the dev loop — the smoke test, not the verdict.
+gate-fast:
+	${Q}ole-utils-ci all --mode dev
+
+.PHONY: gate
+## gate: the authoritative run every commit must pass before it leaves the branch.
+gate:
+	${Q}ole-utils-ci all --mode ci
+
+
+.PHONY: gate-coverage
+## gate-coverage: the graft scope's statement, block and branch coverage,
+## measured by tools/coverage/measure.sh (the tool's coverage gate cannot be
+## used: its install step runs `go mod vendor`, which breaks test suites that
+## walk the tree).
+gate-coverage:
+	${Q}bash tools/coverage/measure.sh
+
+.PHONY: gate-mutation
+## gate-mutation: the mutation score of the security-critical packages
+## (agentkey, agentrefs, identity, lifecycle). Exits nonzero below 95%.
+gate-mutation:
+	${Q}bash tools/coverage/gomut-gate.sh 95
+
+.PHONY: gate-complexity
+## gate-complexity: cyclomatic complexity above the tool budget (15).
+## NOTE: red today — existing files exceed the budget; fix by extracting
+## functions, not by raising the budget.
+gate-complexity:
+	${Q}ole-utils-ci complexity

@@ -147,6 +147,35 @@ func (r *Repo) ListTree(ctx context.Context, rev, path string, recursive bool) (
 		return nil, err
 	}
 
+	return collectTreeEntries(stream)
+}
+
+// ListTreeAt lists the root tree of the tree the object ID names. The path
+// argument of ListTree is not taken here: the RPC ignores path for a tree
+// ID, so a caller that wants a subdirectory keeps using ListTree. Listings
+// selected by tree ID are immutable and are the ones a cache tier serves from
+// memory; a Revision-based listing is always proxied. Pass the tree ID of a
+// commit (TreeID) to make a whole listing cacheable.
+func (r *Repo) ListTreeAt(ctx context.Context, treeOID string, recursive bool) ([]TreeEntry, error) {
+	if treeOID == "" {
+		return nil, status.Error(codes.InvalidArgument, "tree object ID is required")
+	}
+
+	stream, err := r.client.objects.GetTree(ctx, &gitalypb.GetTreeRequest{
+		Repository:   r.repository(),
+		TreeOid:      treeOID,
+		Recursive:    recursive,
+		IncludeSizes: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return collectTreeEntries(stream)
+}
+
+// collectTreeEntries reads a GetTree stream into a slice of TreeEntry.
+func collectTreeEntries(stream gitalypb.ObjectService_GetTreeClient) ([]TreeEntry, error) {
 	var entries []TreeEntry
 	for {
 		msg, err := stream.Recv()

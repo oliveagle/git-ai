@@ -127,6 +127,15 @@ type Repository struct {
 	Key RepoKey
 	// ObjectFormat is "sha1" or "sha256".
 	ObjectFormat string
+	// Kind is "formal" (the default) or "scratch": a scratch is a
+	// temporary workspace with a UUID name and an expiry
+	// (doc/graft/PLAN17.md), not a formal repository.
+	Kind string
+	// ExpiresAt is when a scratch is swept, on the database clock;
+	// zero for a formal repository.
+	ExpiresAt time.Time
+	// ScratchOwner is the identity that created the scratch.
+	ScratchOwner string
 	// HeadSeq is the sequence of the last changeset, 0 when there is none.
 	HeadSeq uint64
 	// LogSeq is the sequence of the last changelog entry, 0 when there is none.
@@ -328,11 +337,18 @@ func RefNameConflicts(refs map[string]Target) []RefNameConflict {
 	return conflicts
 }
 
+// DefaultScratchTTL is how long a scratch lives when its creation
+// does not say, on the database clock (doc/graft/PLAN17.md).
+const DefaultScratchTTL = 24 * time.Hour
+
 var (
 	// ErrRepositoryNotFound is returned when the database does not know the repository.
 	ErrRepositoryNotFound = errors.New("storage core: repository not found")
 	// ErrRepositoryExists is returned when registering a repository that is already known.
 	ErrRepositoryExists = errors.New("storage core: repository already exists")
+	// ErrRepositoryNotScratch is returned when a scratch lifecycle call names a
+	// repository that is not a scratch (doc/graft/PLAN17.md).
+	ErrRepositoryNotScratch = errors.New("storage core: repository is not a scratch")
 	// ErrBlobNotFound is returned by BlobStore.Get for a missing key.
 	ErrBlobNotFound = errors.New("storage core: blob not found")
 	// ErrBlobExists is returned by BlobStore.Put for a key that exists already:

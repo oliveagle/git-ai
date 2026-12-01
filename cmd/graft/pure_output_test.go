@@ -338,8 +338,8 @@ func TestExactBytesAndLines(t *testing.T) {
 // the search that cannot be written.
 func TestWriteSearchJSONReportsTheFailureOfTheOutput(t *testing.T) {
 	matches := searchMatchesForTest()
-	require.Error(t, writeSearchJSON(errWriter{}, matches))
-	require.NoError(t, writeSearchJSON(&bytes.Buffer{}, matches))
+	require.Error(t, writeSearchJSON(errWriter{}, "", matches))
+	require.NoError(t, writeSearchJSON(&bytes.Buffer{}, "", matches))
 }
 
 // searchMatchesForTest returns the matches of a search over one file: a match
@@ -355,15 +355,15 @@ func searchMatchesForTest() []sdk.SearchMatch {
 // of the search that cannot be written.
 func TestWriteSearchTextReportsTheFailureOfTheOutputToo(t *testing.T) {
 	matches := searchMatchesForTest()
-	require.Error(t, writeSearchText(errWriter{}, matches, false))
-	require.NoError(t, writeSearchText(&bytes.Buffer{}, matches, false))
+	require.Error(t, writeSearchText(errWriter{}, "", matches, false))
+	require.NoError(t, writeSearchText(&bytes.Buffer{}, "", matches, false))
 }
 
 // TestSearchTextPrintsTheContext covers the report of the search with the
 // context lines around a match.
 func TestSearchTextPrintsTheContext(t *testing.T) {
 	var out bytes.Buffer
-	require.NoError(t, writeSearchText(&out, searchMatchesForTest(), true))
+	require.NoError(t, writeSearchText(&out, "", searchMatchesForTest(), true))
 	text := out.String()
 	require.Contains(t, text, "a/x.txt-1-before")
 	require.Contains(t, text, "a/x.txt:2:match")

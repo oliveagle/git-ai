@@ -59,11 +59,14 @@ func goList(t *testing.T, root string, args ...string) []listedPackage {
 
 // TestUploadPackIsTheOnlyUploader enforces invariant U (doc/graft/PLAN7.md,
 // RULE 26 and "Removed repositories"): every object of the bucket is written
-// by Core.UploadPack, which needs a repository record that a read found. In
-// the module's non-test code, type-checked, the calls of Put on a value whose
+// by the storage core itself, never by a caller: a pack by Core.UploadPack
+// (which needs a repository record that a read found) and a published
+// artifact by Core.PutArtifact (restricted to the artifacts/ namespace, so it
+// can never sit under a repository's prefix nor parse as a pack key). In the
+// module's non-test code, type-checked, the calls of Put on a value whose
 // static type implements corestore.BlobStore, whatever its name (the field
-// Core.Blobs, a variable, a parameter, a wrapper), are exactly one: in
-// Core.UploadPack. Only packages that depend on corestore can hold such a
+// Core.Blobs, a variable, a parameter, a wrapper), are exactly these two,
+// both in core.go. Only packages that depend on corestore can hold such a
 // value. Tests may write the bucket directly to set up states.
 func TestUploadPackIsTheOnlyUploader(t *testing.T) {
 	root := moduleRoot(t)
@@ -150,8 +153,11 @@ func TestUploadPackIsTheOnlyUploader(t *testing.T) {
 		}
 	}
 
-	require.Equal(t, []put{{file: "internal/graft/corestore/core.go", function: "UploadPack"}}, puts,
-		"every bucket write goes through Core.UploadPack (RULE 26, invariant U)")
+	require.Equal(t, []put{
+		{file: "internal/graft/corestore/core.go", function: "UploadPack"},
+		{file: "internal/graft/corestore/core.go", function: "PutArtifact"},
+	}, puts,
+		"every bucket write goes through a Core method, never a caller (RULE 26, invariant U)")
 }
 
 // moduleRoot returns the directory of the module's go.mod.

@@ -85,6 +85,36 @@ prerequisites fail the run rather than skip when they are missing:
 The whole suite is then `make test`. The reftable variants CI runs are
 `make test-with-reftable TEST_PACKAGES="$(go list ./internal/git/... ./internal/gitaly/service/... ./internal/gitaly/storage/... | tr '\n' ' ')"`.
 
+## Timing-budget tests
+
+A few tests of the storage core measure a wall-clock budget against a
+slow-but-bounded operation: they make the operation slow in the test, at the
+point the behaviour is under test, and assert the caller still waits for its
+own budget rather than giving up early.
+
+- `internal/graft/corestore/syncer/syncer_budget_test.go` —
+  `TestEnsureFreshWaitsForItsOwnRound` — a round that must not be given up on
+  while the call's own round is within its `sync_timeout` budget.
+- `internal/graft/corestore/voter/deadline_test.go` —
+  `TestPreparedCommitsOnlyBeforeTheWriteDeadline` — a changeset whose pack is
+  still within its write deadline is committed; past it, it is not.
+
+The budgets are seconds. Under a heavily parallel full-suite run (the machine
+saturated by the suite's own many packages at once) a slow machine can cross a
+budget before the test observes it, and the test fails for a timing reason
+rather than a logic reason. The expectations are not to be relaxed to fix
+that: the budgets encode the behaviour under test.
+
+The rule for a red run of one of these:
+
+- re-run the package on its own, sequentially. If it passes there, the red
+  was an environment observation under full-suite load — not a regression.
+  The merge gate runs packages in parallel, so a green sequential run is the
+  evidence that the behaviour is right, and the parallel-load failure is
+  recorded as what it is: a budget under contention.
+- if it is red in both modes, the failure is real: investigate it like any
+  other red test. Do not lower the budget to make the suite green.
+
 ## What CI runs
 
 `.github/workflows/ci.yml` runs:
@@ -139,5 +169,13 @@ They are the next things to wire once they pass, in this order:
    storage core, the land lanes).
 4. A scheduled job for the fault injection and load scenarios, which are slow
    and flaky by nature and do not belong to the merge gate.
-5. A coverage report: the Makefile writes one with `TEST_WITH_COVERAGE=1`, but
-   no workflow collects it and no threshold is enforced.
+5. A coverage gate and a mutation gate: `TEST_WITH_COVERAGE=1` writes a
+   report with no threshold enforced, and no workflow collects it. The graft
+   scope now has two wired targets — `make gate-coverage` (statement, block
+   and branch coverage of the graft-owned packages via tools/coverage/measure.sh)
+   and `make gate-mutation` (the mutation score of the security-critical
+   packages, 95% via tools/coverage/gomut-gate.sh, green today) — but no workflow
+   runs them yet. A complexity gate exists via `make gate-complexity` (red today:
+   the existing code exceeds the tool budget), and the full `make gate` is red
+   for that and for the file-length budget; wiring CI on top of it waits for
+   those defects to be fixed.

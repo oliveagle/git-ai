@@ -102,6 +102,13 @@ var _ corestore.BlobStore = (*Store)(nil)
 // bytes. File buckets store no metadata, so the type is not persisted.
 const fileContentType = "application/octet-stream"
 
+
+// writeBufferSize is the part size of a multipart upload. S3 and its
+// compatible providers (RustFS, MinIO) reject every part smaller than 5 MiB
+// with EntityTooSmall — a 512 KiB part fails every large object to upload
+// (ba6eb3c). 8 MiB is comfortably above the minimum while staying well
+// inside the gocloud multipart limit.
+const writeBufferSize = 8 * 1024 * 1024
 // syncHook, when set by a test, observes every fsync of a file bucket (isDir
 // is true for a directory) and may fail it. Production code leaves it nil.
 var syncHook func(path string, isDir bool) error
@@ -183,7 +190,7 @@ func (s *Store) Put(ctx context.Context, key string, r io.Reader) error {
 	writeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	opts := &blob.WriterOptions{IfNotExist: true, BufferSize: 512 * 1024, MaxConcurrency: 1}
+	opts := &blob.WriterOptions{IfNotExist: true, BufferSize: writeBufferSize, MaxConcurrency: 1}
 	var file *os.File
 	if s.root != "" {
 		opts.ContentType = fileContentType

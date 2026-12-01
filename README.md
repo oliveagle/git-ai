@@ -135,7 +135,7 @@ repeated for 0.4.0):
 The 50 changes gitai does not land are the planned conflicts, returned to their
 agents: these runs use no conflict resolver. With the deterministic resolver of
 [`resolve.toml`](examples/graft/demo/resolve.toml) every conflict is resolved
-and all 250 changes land (1,245-1,806 lands per minute, p99 2.0-3.4 s). Details and more sizes in [BENCH.md](doc/graft/BENCH.md).
+and all 250 changes land (1,245-1,806 lands per minute, p99 2.0-3.4 s). Details and more sizes in [BENCH.md](doc/graft/BENCH.md). The search side runs on the same ladder — 5k, 1w, 5w, 10w, 50w and 100w lines of a fixture, one container per size (or the host), with the local-rg, direct-Gitaly and cache-tier arms measured at each size (see the search ladder record).
 
 ## Status
 

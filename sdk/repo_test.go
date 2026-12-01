@@ -145,3 +145,42 @@ func paths(entries []sdk.TreeEntry) []string {
 	}
 	return out
 }
+
+func TestRepo_ListTreeAt(t *testing.T) {
+	t.Parallel()
+
+	fakes := newFakeServices()
+	fakes.objects.tree = []*gitalypb.GetTreeResponse_Entry{
+		{Path: []byte("README.md"), Oid: "b1", Type: gitalypb.ObjectType_BLOB, Mode: 0o100644, Size: 7},
+		{Path: []byte("docs"), Oid: "t1", Type: gitalypb.ObjectType_TREE, Mode: 0o40000},
+		{Path: []byte("docs/index.md"), Oid: "b2", Type: gitalypb.ObjectType_BLOB, Mode: 0o100644, Size: 42},
+	}
+	repo := dialFake(t, fakes.register).Repo("repo")
+
+	t.Run("lists the root tree of the tree ID", func(t *testing.T) {
+		entries, err := repo.ListTreeAt(t.Context(), "tree-oid", true)
+		require.NoError(t, err)
+		require.Equal(t, []sdk.TreeEntry{
+			{Path: "README.md", OID: "b1", Type: sdk.ObjectBlob, Mode: 0o100644, Size: 7},
+			{Path: "docs", OID: "t1", Type: sdk.ObjectTree, Mode: 0o40000},
+			{Path: "docs/index.md", OID: "b2", Type: sdk.ObjectBlob, Mode: 0o100644, Size: 42},
+		}, entries)
+	})
+
+	t.Run("sends tree_oid, never a revision", func(t *testing.T) {
+		_, err := repo.ListTreeAt(t.Context(), "tree-oid", true)
+		require.NoError(t, err)
+
+		last := fakes.objects.getTreeRequests[len(fakes.objects.getTreeRequests)-1]
+		require.Equal(t, "tree-oid", last.GetTreeOid())
+		require.Empty(t, last.GetRevision())
+		require.Empty(t, last.GetPath())
+		require.True(t, last.GetRecursive())
+		require.True(t, last.GetIncludeSizes())
+	})
+
+	t.Run("empty tree ID is invalid", func(t *testing.T) {
+		_, err := repo.ListTreeAt(t.Context(), "", true)
+		require.Equal(t, codes.InvalidArgument, sdk.Code(err))
+	})
+}

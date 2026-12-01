@@ -118,7 +118,9 @@ const tempFilePrefix = ".tmp-"
 
 // diskStore persists verified objects below a root directory. Objects are
 // grouped by a digest of (storage, relative path) so that repositories never
-// share files, and written atomically via a temporary file and rename.
+// share files, and written atomically via a temporary file and rename. Only
+// objects live in the disk store: a tree listing is never written here, so
+// the store stays a content-addressed, verified, bounded object store.
 //
 // The store is bounded by maxBytes. When a write exceeds the bound, the oldest
 // files by modification time are removed until the store is back under 90% of

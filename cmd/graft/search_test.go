@@ -17,7 +17,7 @@ func TestWriteSearchText(t *testing.T) {
 
 	t.Run("matches without context", func(t *testing.T) {
 		var out bytes.Buffer
-		err := writeSearchText(&out, []sdk.SearchMatch{
+		err := writeSearchText(&out, "", []sdk.SearchMatch{
 			{Path: "a.go", Line: 3, Text: "func Foo() {}"},
 			{Path: "a.go", Line: 9, Text: "return Foo()"},
 			{Path: "b.txt", Line: 1, Text: "Foo"},
@@ -28,7 +28,7 @@ func TestWriteSearchText(t *testing.T) {
 
 	t.Run("context lines and group separators", func(t *testing.T) {
 		var out bytes.Buffer
-		err := writeSearchText(&out, []sdk.SearchMatch{
+		err := writeSearchText(&out, "", []sdk.SearchMatch{
 			{Path: "a.go", Line: 5, Text: "hit", Before: []string{"l3", "l4"}, After: []string{"l6"}},
 			{Path: "a.go", Line: 20, Text: "hit2", Before: []string{"l19"}},
 			{Path: "b.go", Line: 2, Text: "hit3", Before: []string{"x1"}, After: []string{"x3"}},
@@ -49,7 +49,7 @@ func TestWriteSearchText(t *testing.T) {
 
 	t.Run("overlapping context is printed once", func(t *testing.T) {
 		var out bytes.Buffer
-		err := writeSearchText(&out, []sdk.SearchMatch{
+		err := writeSearchText(&out, "", []sdk.SearchMatch{
 			{Path: "a.go", Line: 4, Text: "one", After: []string{"two", "three"}},
 			{Path: "a.go", Line: 6, Text: "three-hit", Before: []string{"two"}},
 		}, true)
@@ -61,7 +61,7 @@ func TestWriteSearchText(t *testing.T) {
 
 	t.Run("control characters in text are escaped", func(t *testing.T) {
 		var out bytes.Buffer
-		err := writeSearchText(&out, []sdk.SearchMatch{
+		err := writeSearchText(&out, "", []sdk.SearchMatch{
 			{Path: "evil\x1b[2J.go", Line: 1, Text: "a\x1b[31mred"},
 		}, false)
 		require.NoError(t, err)
@@ -74,7 +74,7 @@ func TestWriteSearchJSON(t *testing.T) {
 	t.Parallel()
 
 	var out bytes.Buffer
-	err := writeSearchJSON(&out, []sdk.SearchMatch{
+	err := writeSearchJSON(&out, "", []sdk.SearchMatch{
 		{Path: "a b.go", Line: 2, Text: "x", Before: []string{"w"}},
 		{Path: "c.go", Line: 1, Text: "y"},
 	})
@@ -93,7 +93,7 @@ func TestWriteSearchJSONInvalidUTF8(t *testing.T) {
 	b64 := base64.StdEncoding.EncodeToString
 
 	var out bytes.Buffer
-	err := writeSearchJSON(&out, []sdk.SearchMatch{
+	err := writeSearchJSON(&out, "", []sdk.SearchMatch{
 		{Path: "caf\xe9.txt", Line: 1, Text: "hit \xff", Before: []string{"ok", "bad \xfe"}, After: []string{"fine"}},
 		{Path: "caf\xe8.txt", Line: 2, Text: "hit", After: []string{"\xc3"}},
 	})

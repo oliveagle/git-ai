@@ -50,6 +50,7 @@ func writeRequests(length int) map[string]proto.Message {
 		"UserUpdateSubmodule":   &gitalypb.UserUpdateSubmoduleRequest{Branch: branch},
 		"UserLand":              &gitalypb.UserLandRequest{Branch: branch},
 		"CreateRepository":      &gitalypb.CreateRepositoryRequest{DefaultBranch: branch},
+		"CreateScratch":         &gitalypb.CreateScratchRequest{DefaultBranch: string(branch)},
 		"FetchSourceBranch":     &gitalypb.FetchSourceBranchRequest{TargetRef: full},
 		"WriteRef":              &gitalypb.WriteRefRequest{Ref: full, Revision: []byte("main")},
 		"WriteRef of HEAD":      &gitalypb.WriteRefRequest{Ref: []byte("HEAD"), Revision: full},
@@ -159,6 +160,7 @@ var fieldMayNameReference = regexp.MustCompile(`branch|ref|tag|target|revision|h
 // writtenReferences checks. An exact list, so that a new field has to be judged.
 var writtenFields = map[protoreflect.FullName]struct{}{
 	"gitaly.CreateRepositoryRequest.default_branch":      {},
+	"gitaly.CreateScratchRequest.default_branch":         {},
 	"gitaly.FetchSourceBranchRequest.target_ref":         {},
 	"gitaly.ResolveConflictsRequestHeader.source_branch": {},
 	"gitaly.UpdateReferencesRequest.Update.reference":    {},
@@ -195,6 +197,7 @@ var otherFields = map[protoreflect.FullName]string{
 	"gitaly.FetchSourceBranchRequest.expected_target_old_oid":         "an object ID",
 	"gitaly.FetchSourceBranchRequest.source_branch":                   "read",
 	"gitaly.GitCommit.referenced_by":                                  "read",
+	"gitaly.PublishScratchRequest.revision":                           "read",
 	"gitaly.RegisterMirrorTargetRequest.branches":                     "a mirror's branch allowlist; registering a target writes no reference",
 	"gitaly.Remote.http_authorization_header":                         "not a reference",
 	"gitaly.Remote.mirror_refmaps":                                    "refspecs: the names they produce reach the updater",

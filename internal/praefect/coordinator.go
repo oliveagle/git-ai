@@ -131,6 +131,13 @@ var transactionRPCs = map[string]transactionsCondition{
 	// The mirror target of a repository is a row of the mirror queue, not a reference.
 	"/gitaly.MirrorService/RegisterTarget":   transactionsDisabled,
 	"/gitaly.MirrorService/UnregisterTarget": transactionsDisabled,
+
+	// The scratch lifecycle writes the object store and the database of the storage core, never the
+	// references or objects of a Gitaly replica (doc/graft/PLAN17.md): PublishScratch uploads the tar
+	// archive of a scratch to the artifact prefix, PromoteScratch flips a row from kind=scratch to
+	// kind=formal.
+	"/gitaly.ScratchService/PublishScratch": transactionsDisabled,
+	"/gitaly.ScratchService/PromoteScratch": transactionsDisabled,
 }
 
 // forcePrimaryRoutingRPCs tracks RPCs which need to always get routed to the primary. This should

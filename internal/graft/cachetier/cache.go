@@ -68,7 +68,8 @@ const (
 )
 
 // cacheKey identifies a cache entry. Trees are cached per request shape, since
-// recursion and sizes change the listing for the same tree ID.
+// recursion and sizes change the listing for the same tree ID. Tree listings
+// live in the in-memory LRU only; the on-disk store holds objects only.
 type cacheKey struct {
 	kind         cacheKind
 	objectKey    objectKey

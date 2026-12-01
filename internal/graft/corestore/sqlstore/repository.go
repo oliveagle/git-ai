@@ -32,12 +32,18 @@ type repoState struct {
 	readClosedAt time.Time
 	readClosedBy string
 	purgeAfter   time.Time
+	// kind is "formal" or "scratch": a scratch is temporary and
+	// expires (doc/graft/PLAN17.md). expiresAt is when it is swept, zero for a
+	// formal repository; scratchOwner is its creator.
+	kind         string
+	expiresAt    time.Time
+	scratchOwner string
 }
 
 // repoColumns are the columns read by selectRepository, in order. The last
 // five hold the lifecycle state of the repository; they are NULL when it is
 // live.
-const repoColumns = "repo_id, storage, relative_path, object_format, head_seq, log_seq, next_review_id, created_at, archived_at, archived_by, read_closed_at, read_closed_by, purge_after"
+const repoColumns = "repo_id, storage, relative_path, object_format, head_seq, log_seq, next_review_id, created_at, kind, expires_at, scratch_owner, archived_at, archived_by, read_closed_at, read_closed_by, purge_after"
 
 // selectRepository reads the repository matching where. With lock, Postgres
 // locks the row until the end of the transaction, which serializes the
@@ -75,6 +81,9 @@ func scanRepoState(scan func(...any) error) (repoState, error) {
 		headSeq, logSeq       int64
 		nextReviewID          int64
 		createdRaw            any
+		kind                  string
+		expiresRaw            any
+		scratchOwner          sql.NullString
 		archivedRaw           any
 		archivedBy            sql.NullString
 		readClosedRaw         any
@@ -82,7 +91,7 @@ func scanRepoState(scan func(...any) error) (repoState, error) {
 		purgeAfterRaw         any
 	)
 	if err := scan(&r.id, &storage, &relativePath, &r.objectFormat, &headSeq, &logSeq, &nextReviewID, &createdRaw,
-		&archivedRaw, &archivedBy, &readClosedRaw, &readClosedBy, &purgeAfterRaw); err != nil {
+		&kind, &expiresRaw, &scratchOwner, &archivedRaw, &archivedBy, &readClosedRaw, &readClosedBy, &purgeAfterRaw); err != nil {
 		return repoState{}, err
 	}
 
@@ -96,6 +105,15 @@ func scanRepoState(scan func(...any) error) (repoState, error) {
 	r.headSeq = uint64(headSeq)
 	r.logSeq = uint64(logSeq)
 	r.nextReviewID = nextReviewID
+	r.kind = kind
+	if expiresRaw != nil {
+		expiresAt, err := scanTime(expiresRaw)
+		if err != nil {
+			return repoState{}, err
+		}
+		r.expiresAt = expiresAt
+	}
+	r.scratchOwner = scratchOwner.String
 
 	// The lifecycle state is set when the repository is archived; the five
 	// columns are NULL otherwise.
@@ -140,6 +158,9 @@ func toRepository(r repoState) corestore.Repository {
 		ID:           r.id,
 		Key:          r.key,
 		ObjectFormat: r.objectFormat,
+		Kind:         r.kind,
+		ExpiresAt:    r.expiresAt,
+		ScratchOwner: r.scratchOwner,
 		HeadSeq:      r.headSeq,
 		LogSeq:       r.logSeq,
 		CreatedAt:    r.createdAt,
@@ -185,12 +206,26 @@ func (s *Store) RegisterRepository(ctx context.Context, key corestore.RepoKey, o
 		}
 
 		now := time.Now().UTC()
+		kind := init.Kind
+		if kind == "" {
+			kind = "formal"
+		}
+		var expiresAt any
+		var scratchOwner any
+		ttl := init.ScratchTTL
+		if kind == "scratch" {
+			if ttl <= 0 {
+				ttl = corestore.DefaultScratchTTL
+			}
+			expiresAt = s.timeArg(now.Add(ttl))
+			scratchOwner = init.ScratchOwner
+		}
 		var id int64
 		err = tx.QueryRowContext(ctx, s.bind(`
-			INSERT INTO graft_repositories (storage, relative_path, object_format, head_seq, log_seq, next_review_id, created_at)
-			VALUES (?, ?, ?, 0, 0, 1, ?)
+			INSERT INTO graft_repositories (storage, relative_path, object_format, head_seq, log_seq, next_review_id, created_at, kind, expires_at, scratch_owner)
+			VALUES (?, ?, ?, 0, 0, 1, ?, ?, ?, ?)
 			RETURNING repo_id
-		`), key.Storage, key.RelativePath, objectFormat, s.timeArg(now)).Scan(&id)
+		`), key.Storage, key.RelativePath, objectFormat, s.timeArg(now), kind, expiresAt, scratchOwner).Scan(&id)
 		if err != nil {
 			if isUniqueViolation(err) {
 				return corestore.ErrRepositoryExists
@@ -202,8 +237,13 @@ func (s *Store) RegisterRepository(ctx context.Context, key corestore.RepoKey, o
 			id:           id,
 			key:          key,
 			objectFormat: objectFormat,
+			kind:         kind,
 			nextReviewID: 1,
 			createdAt:    now,
+		}
+		if kind == "scratch" {
+			repo.expiresAt = now.Add(ttl)
+			repo.scratchOwner = init.ScratchOwner
 		}
 
 		if err := s.insertImport(ctx, tx, &repo, init); err != nil {

@@ -98,6 +98,8 @@ func writtenReferences(req any) []string {
 		return []string{branchPrefix + string(r.GetHeader().GetSourceBranch())}
 	case *gitalypb.CreateRepositoryRequest:
 		return []string{branchPrefix + string(r.GetDefaultBranch())}
+	case *gitalypb.CreateScratchRequest:
+		return []string{branchPrefix + string(r.GetDefaultBranch())}
 	case *gitalypb.FetchSourceBranchRequest:
 		return []string{string(r.GetTargetRef())}
 	case *gitalypb.WriteRefRequest:

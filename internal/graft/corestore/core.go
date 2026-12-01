@@ -178,6 +178,24 @@ func (c *Core) UploadPack(ctx context.Context, record Repository, readAt time.Ti
 	return PackUpload{Key: key, Bytes: size, Deadline: deadline, DBDeadline: record.ReadAt.Add(c.WriteDeadline())}, nil
 }
 
+// PutArtifact stores a published artifact under key, which must be under the
+// artifacts/ namespace of the object store. It is the only other way the
+// storage core writes the bucket, after UploadPack (doc/graft/PLAN7.md, RULE
+// 26): an artifact is not a pack, it never sits under a repository's
+// repos/<id>/ prefix, so the reconciliation of removed repositories never
+// considers it (its key cannot even parse as a pack key) and garbage
+// collection never collects it. Put never overwrites: an existing key is
+// ErrBlobExists and the stored object is left unchanged, as for a pack.
+func (c *Core) PutArtifact(ctx context.Context, key string, r io.Reader) error {
+	if c == nil || c.Blobs == nil {
+		return fmt.Errorf("storage core: off: there is no object store to publish to")
+	}
+	if !strings.HasPrefix(key, "artifacts/") {
+		return fmt.Errorf("storage core: publish an artifact under the artifacts/ namespace, not %q", key)
+	}
+	return c.Blobs.Put(ctx, key, r)
+}
+
 // CommitContext returns ctx bounded by the upload's deadline, for the commit of
 // the row that references the pack. When the deadline has passed it returns
 // ErrPackDeadline: the caller must not start the commit and must not reference
