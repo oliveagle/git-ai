@@ -173,6 +173,14 @@ make ci-strict   # the strict layers on top of deep
 make ci-gate     # the quality gate — coverage, mutation, complexity (skipped on fast)
 ```
 
+The local targets pin the tier that asks for the lane they run: the
+self-gating lanes read CI_COMMIT_BRANCH/CI_COMMIT_TAG from the pipeline
+environment, so without them a local invocation picks the fast tier and the
+deep/strict lanes skip. Locals pass the tier through the environment —
+`main` (deep), a synthetic formal tag (strict), and nothing (fast).
+
+Make sure the shell is inside the repository root when you run them.
+
 deep and strict lanes need a PostgreSQL 16 and the standard environment:
 
 ```shell
