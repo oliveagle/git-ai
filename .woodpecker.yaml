@@ -24,8 +24,10 @@
 #                                    required.
 #
 # The tree under test is whatever graft holds at the commit, materialized by
-# the materialize step: CI verifies what graft landed, not what the mirror
-# happened to carry.
+# the materialize step — in a subdirectory of the workspace ($CI_WORKSPACE/graft-src),
+# never $CI_WORKSPACE itself: the forge already checked the repository out
+# there, and graft clone refuses a non-empty directory. CI verifies what
+# graft landed, not what the mirror happened to carry.
 #
 # After a fully green pipeline, the checkpoint step publishes it (only on the
 # release tiers): the checkpoint names the tag's commit and certifies the
@@ -52,9 +54,9 @@ steps:
     commands:
       - cd "$CI_WORKSPACE"
       - export GRAFT_TOKEN="$(cat "$GRAFT_TOKEN_FILE")"
-      - graft clone "$GRAFT_ADDRESS" "$GRAFT_REPO" "$CI_WORKSPACE" --at "$CI_COMMIT_SHA"
-      - test -f "$CI_WORKSPACE/Makefile"
-      - cat "$CI_WORKSPACE/VERSION"
+      - graft clone "$GRAFT_ADDRESS" "$GRAFT_REPO" "$CI_WORKSPACE/graft-src" --at "$CI_COMMIT_SHA"
+      - test -f "$CI_WORKSPACE/graft-src/Makefile"
+      - cat "$CI_WORKSPACE/graft-src/VERSION"
 
   - name: fast-lane
     image: git-ai-ci:v1
@@ -64,7 +66,7 @@ steps:
       GRAFT_REPO: git-ai.git
       GRAFT_TOKEN_FILE: /run/graft/token
     commands:
-      - cd "$CI_WORKSPACE"
+      - cd "$CI_WORKSPACE/graft-src"
       - bash deploy/ci-lane.sh fast
 
   - name: deep-lane
@@ -79,7 +81,7 @@ steps:
       PGPORT: "5432"
       PGUSER: postgres
     commands:
-      - cd "$CI_WORKSPACE"
+      - cd "$CI_WORKSPACE/graft-src"
       - sed -i 's/scram-sha-256/trust/g' /etc/postgresql/16/main/pg_hba.conf
       - service postgresql start
       - bash deploy/ci-lane.sh deep
@@ -96,7 +98,7 @@ steps:
       PGPORT: "5432"
       PGUSER: postgres
     commands:
-      - cd "$CI_WORKSPACE"
+      - cd "$CI_WORKSPACE/graft-src"
       - sed -i 's/scram-sha-256/trust/g' /etc/postgresql/16/main/pg_hba.conf
       - service postgresql start
       - bash deploy/ci-gate.sh
@@ -113,7 +115,7 @@ steps:
       PGPORT: "5432"
       PGUSER: postgres
     commands:
-      - cd "$CI_WORKSPACE"
+      - cd "$CI_WORKSPACE/graft-src"
       - sed -i 's/scram-sha-256/trust/g' /etc/postgresql/16/main/pg_hba.conf
       - service postgresql start
       - bash deploy/ci-lane.sh strict
@@ -126,5 +128,5 @@ steps:
       GRAFT_REPO: git-ai.git
       GRAFT_TOKEN_FILE: /run/graft/token
     commands:
-      - cd "$CI_WORKSPACE"
+      - cd "$CI_WORKSPACE/graft-src"
       - bash deploy/ci-checkpoint.sh

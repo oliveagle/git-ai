@@ -66,7 +66,9 @@ workflow is also out of scope here (the runner is a linux docker backend).
 `.woodpecker.yaml` runs six steps on every push:
 
 1. **materialize** — clones the commit from graft into the workspace
-   (`graft clone ... --at $CI_COMMIT_SHA`). CI verifies what graft landed,
+   (`graft clone ... --at $CI_COMMIT_SHA`) into a subdirectory (`graft-src`) —
+   the forge has already checked the repository out into $CI_WORKSPACE and
+   `graft clone` refuses a non-empty directory. CI verifies what graft landed,
    not what the mirror happened to carry. (For a tag, the mirror and graft
    hold the same commit.)
 2. **fast-lane** — `deploy/ci-lane.sh fast` (skips unless the tier is fast)
