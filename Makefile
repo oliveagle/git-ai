@@ -869,3 +869,32 @@ gate-mutation:
 ## functions, not by raising the budget.
 gate-complexity:
 	${Q}ole-utils-ci complexity
+
+## The depth lanes of the forge CI (see deploy/ci-tier.sh, deploy/ci-lane.sh).
+## ci-fast is the dev loop, ci-deep is the protected-branch/release gate and ci-strict
+## the formal-release gate. The pipeline on the forge runs the same lanes
+## (see .woodpecker.yaml); locals choose the lane directly. Deep/strict lanes
+## need PostgreSQL (and the DSN environment of doc/graft/CI.md); the fast lane does not.
+.PHONY: ci-fast
+## ci-fast: the quick lane — build, vet and the smoke tests.
+ci-fast:
+	${Q}bash deploy/ci-lane.sh fast
+
+.PHONY: ci-deep
+## ci-deep: the full suite — git, gitaly, graft and other, conformance alone,
+## the reftable storage variants and graft-agents.
+ci-deep:
+	${Q}bash deploy/ci-lane.sh deep
+
+.PHONY: ci-gate
+## ci-gate: the quality gate — coverage, mutation (95%) and the complexity
+## advisory. Runs on the protected branches and the release tiers only.
+ci-gate:
+	${Q}bash deploy/ci-gate.sh
+
+.PHONY: ci-strict
+## ci-strict: deep + the strict layers — fault injection, the git-master/prev
+## compatibility matrix and the race detector (required on formal tags,
+## advisory on RC tags).
+ci-strict:
+	${Q}bash deploy/ci-lane.sh strict

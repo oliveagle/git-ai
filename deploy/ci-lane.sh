@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# ci-lane.sh — run one depth tier of the forge CI (see .woodpecker.yaml).
+#
+#   deploy/ci-lane.sh <fast|deep|strict>
+#
+# The tier of the push is computed by deploy/ci-tier.sh; a lane that does not
+# match the computed tier prints a skip line and exits 0. The whole branch
+# module lives in ci-tier.sh, the whole lane policy lives here, and the pipeline
+# (.woodpecker.yaml) is thin glue over the two.
+#
+#   fast   the dev loop, on feature branches: build, vet and the quick smoke
+#          tests — the storage core, the configuration, the storage service,
+#          the CLI, the SDK and the storage end-to-end tests, plus graft-agents.
+#   deep   the protected branches and releases: the whole suite, the conformance
+#          harness alone with its own timeout, the storage packages on the
+#          reftable reference backend and both graft-agents modes.
+#   strict formal releases only: on top of deep, the fault-injection tests,
+#          the compatibility matrix and the race detector over the storage
+#          core. On a release-candidate tag (tier rc) the same set runs as an
+#          advisory signal and never fails the push.
+#
+# The verification checkpoint is published in a step of its own, after a
+# fully green pipeline (deploy/ci-checkpoint.sh) — a lane that passed without
+# the checkpoint step does not certify anything.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+lane="${1:?usage: ci-lane.sh <fast|deep|strict>}"
+case "$lane" in
+  fast|deep|strict) ;;
+  *) echo "ci-lane: unknown lane $lane" >&2; exit 2 ;;
+esac
+
+tier="$(deploy/ci-tier.sh)"
+
+matches=false
+case "$lane" in
+  fast)   [[ "$tier" == "fast" ]] && matches=true ;;
+  deep)   [[ "$tier" == "deep" || "$tier" == "rc" || "$tier" == "strict" ]] && matches=true ;;
+  strict) [[ "$tier" == "strict" || "$tier" == "rc" ]] && matches=true ;;
+esac
+if [[ "$matches" != "true" ]]; then
+  echo "ci-lane: tier '$tier' — the '$lane' lane does nothing"
+  exit 0
+fi
+echo "ci-lane: tier '$tier' — the '$lane' lane"
+
+# The Makefile honors the rerun policy of the GitHub workflows this pipeline
+# replaces; export it so a re-run failure that passes again leaves the lane
+# green, with its visibility kept.
+export CI=true
+
+
+cmd_fast() {
+  make build
+  go vet ./internal/graft/... ./internal/gitaly/service/storagecore/... ./internal/gitaly/config/... ./cmd/graft/... ./sdk/...
+  make test-go TEST_PACKAGES='./internal/graft/corestore/... ./internal/gitaly/config ./internal/gitaly/service/storagecore ./cmd/graft ./sdk'
+  make test-go TEST_PACKAGES='./internal/graft/e2e' TEST_OPTIONS='-count=1 -run ^TestStorage'
+  go -C tools/graft-agents test ./...
+}
+
+cmd_deep() {
+  make build
+  echo "ci-lane: the whole suite except conformance"
+  make test-go TEST_PACKAGES="$(go list ./... | sed '/internal\/graft\/conformance$/d' | tr '\n' ' ')"
+  echo "ci-lane: the conformance harness, alone with its own timeout"
+  make test-go TEST_PACKAGES='./internal/graft/conformance' \
+    TEST_OPTIONS="-count=1 -timeout=${CONFORMANCE_TEST_TIMEOUT:-30m}"
+  echo "ci-lane: the storage packages on the reftable reference backend"
+  make test-with-reftable TEST_PACKAGES="$(go list ./internal/git/... ./internal/gitaly/service/... ./internal/gitaly/storage/... | tr '\n' ' ')"
+  echo "ci-lane: graft-agents, both build modes"
+  go -C tools/graft-agents test ./...
+  CGO_ENABLED=0 go -C tools/graft-agents test ./...
+}
+
+cmd_strict() {
+  echo "ci-lane: fault injection — chaos, storage crash, GC across nodes"
+  make test-go TEST_PACKAGES='./internal/graft/e2e' \
+    TEST_OPTIONS="-count=1 -p=1 -run 'TestChaos|TestStorageCrashInjection|TestStorageGCAcrossNodes'"
+  echo "ci-lane: compatibility matrix — git master and previous builds"
+  make test-with-git-master TEST_PACKAGES="$(go list ./internal/git/... ./internal/gitaly/service/... ./internal/gitaly/storage/... | tr '\n' ' ')"
+  make test-with-git-prev TEST_PACKAGES="$(go list ./internal/git/... ./internal/gitaly/service/... ./internal/gitaly/storage/... | tr '\n' ' ')"
+  echo "ci-lane: race detector over the storage core"
+  make race-go TEST_PACKAGES="$(go list ./internal/git/... ./internal/gitaly/service/storagecore/... ./internal/graft/corestore/... | tr '\n' ' ')"
+}
+
+case "$lane" in
+  fast)
+    cmd_fast
+    ;;
+  deep)
+    cmd_deep
+    ;;
+  strict)
+    if ! cmd_strict; then
+      if [[ "$tier" == "rc" ]]; then
+        echo "ci-lane: ADVISORY: the strict set failed — the tier is 'rc', not blocking the push" >&2
+      else
+        echo "ci-lane: ERROR: the strict set failed (tier 'strict')" >&2
+        exit 1
+      fi
+    fi
+    ;;
+esac
+
+echo "ci-lane: the '$lane' lane passed"

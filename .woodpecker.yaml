@@ -1,0 +1,130 @@
+# The forge CI of git-ai itself — the server, the clients and the tools of
+# graft (this repository), not the CI of a repository graft develops.
+#
+# It runs on every push, and the same pipeline covers the three depths in
+# deploy/ci-tier.sh:
+#
+#   push to a feature branch        the fast lane: build, vet and the quick
+#                                    smoke tests (storage core, config, CLI,
+#                                    SDK, storage e2e, graft-agents).
+#   push to main or release/* or ci/* the deep lane: the whole suite, the
+#                                    conformance harness alone with its own
+#                                    timeout, the storage packages on the
+#                                    reftable reference backend and both
+#                                    graft-agents modes. On top of it, the
+#                                    quality gate (coverage, mutation,
+#                                    complexity) — the release gate for the
+#                                    repository's own code.
+#   tag vX.Y.Z-rcN                  the deep lane plus the strict layers
+#                                    (fault injection, git-master/prev
+#                                    matrix, race) as an advisory signal —
+#                                    the strict set may fail without
+#                                    blocking the push.
+#   tag vX.Y.Z                      the deep lane plus the strict layers,
+#                                    required.
+#
+# The tree under test is whatever graft holds at the commit, materialized by
+# the materialize step: CI verifies what graft landed, not what the mirror
+# happened to carry.
+#
+# After a fully green pipeline, the checkpoint step publishes it (only on the
+# release tiers): the checkpoint names the tag's commit and certifies the
+# deep suite, plus the strict suite for a formal release. The release path
+# asks for that checkpoint before publishing a release (deploy/pipeline.sh,
+# deploy/ci-verdict.sh). A feature branch and a protected branch push publish
+# nothing — their verdicts live in the pipeline status.
+#
+# The image is git-ai-ci:v1 (self-contained: graft CLI baked in, warm module
+# cache, postgresql-16, the build toolchain, the quality-gate tools) built by
+# deploy/ci-image/build.sh.
+
+when:
+  - event: push
+  - event: tag
+
+steps:
+  - name: materialize
+    image: git-ai-ci:v1
+    environment:
+      GRAFT_ADDRESS: tcp://192.168.2.190:8076
+      GRAFT_REPO: git-ai.git
+      GRAFT_TOKEN_FILE: /run/graft/token
+    commands:
+      - cd "$CI_WORKSPACE"
+      - export GRAFT_TOKEN="$(cat "$GRAFT_TOKEN_FILE")"
+      - graft clone "$GRAFT_ADDRESS" "$GRAFT_REPO" "$CI_WORKSPACE" --at "$CI_COMMIT_SHA"
+      - test -f "$CI_WORKSPACE/Makefile"
+      - cat "$CI_WORKSPACE/VERSION"
+
+  - name: fast-lane
+    image: git-ai-ci:v1
+    depends_on: [materialize]
+    environment:
+      GRAFT_ADDRESS: tcp://192.168.2.190:8076
+      GRAFT_REPO: git-ai.git
+      GRAFT_TOKEN_FILE: /run/graft/token
+    commands:
+      - cd "$CI_WORKSPACE"
+      - bash deploy/ci-lane.sh fast
+
+  - name: deep-lane
+    image: git-ai-ci:v1
+    depends_on: [materialize]
+    environment:
+      GRAFT_ADDRESS: tcp://192.168.2.190:8076
+      GRAFT_REPO: git-ai.git
+      GRAFT_TOKEN_FILE: /run/graft/token
+      GRAFT_TEST_POSTGRES_DSN: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+    commands:
+      - cd "$CI_WORKSPACE"
+      - sed -i 's/scram-sha-256/trust/g' /etc/postgresql/16/main/pg_hba.conf
+      - service postgresql start
+      - bash deploy/ci-lane.sh deep
+
+  - name: quality-gate
+    image: git-ai-ci:v1
+    depends_on: [deep-lane]
+    environment:
+      GRAFT_ADDRESS: tcp://192.168.2.190:8076
+      GRAFT_REPO: git-ai.git
+      GRAFT_TOKEN_FILE: /run/graft/token
+      GRAFT_TEST_POSTGRES_DSN: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+    commands:
+      - cd "$CI_WORKSPACE"
+      - sed -i 's/scram-sha-256/trust/g' /etc/postgresql/16/main/pg_hba.conf
+      - service postgresql start
+      - bash deploy/ci-gate.sh
+
+  - name: strict-lane
+    image: git-ai-ci:v1
+    depends_on: [deep-lane]
+    environment:
+      GRAFT_ADDRESS: tcp://192.168.2.190:8076
+      GRAFT_REPO: git-ai.git
+      GRAFT_TOKEN_FILE: /run/graft/token
+      GRAFT_TEST_POSTGRES_DSN: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+    commands:
+      - cd "$CI_WORKSPACE"
+      - sed -i 's/scram-sha-256/trust/g' /etc/postgresql/16/main/pg_hba.conf
+      - service postgresql start
+      - bash deploy/ci-lane.sh strict
+
+  - name: checkpoint
+    image: git-ai-ci:v1
+    depends_on: [quality-gate, strict-lane]
+    environment:
+      GRAFT_ADDRESS: tcp://192.168.2.190:8076
+      GRAFT_REPO: git-ai.git
+      GRAFT_TOKEN_FILE: /run/graft/token
+    commands:
+      - cd "$CI_WORKSPACE"
+      - bash deploy/ci-checkpoint.sh

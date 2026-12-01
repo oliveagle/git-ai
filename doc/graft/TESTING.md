@@ -117,65 +117,84 @@ The rule for a red run of one of these:
 
 ## What CI runs
 
-`.github/workflows/ci.yml` runs:
+The forge CI (`.woodpecker.yaml`) is the CI this repository runs on — the stale
+GitHub workflows are historical and are not pushed to. The tier is computed by
+`deploy/ci-tier.sh` (the branch module), and the lanes in `deploy/ci-lane.sh`
+are self-gating: a push runs only the lane its tier selects, and every step
+of the pipeline prints what the tier did. Four steps after the materialize
+step:
 
-- on every pull request: the storage core, the configuration, the CLI and the
-  SDK, and the storage end-to-end tests (`quick`). It is the gate a change has
-  to pass to be merged.
-- on every push to `main`: the whole suite, split into five groups that run in
-  parallel (`git`, `gitaly-service`, `gitaly-other`, `graft`, `other`), plus
-  the conformance harness alone in its own step with its own timeout, plus the
-  reftable variants of the storage tests.
-- always: the `graft-agents` module with and without cgo, and the build of the
-  client on Windows.
+| Tier | Selected by | Runs (the tests) | Gates the push |
+| --- | --- | --- | --- |
+| `fast` | feature branches | build, vet and the smoke tests — storage core, config, CLI, SDK, storage e2e (`TestStorage*`), graft-agents | yes |
+| `deep` | `main`, `release/*`, `ci/*` | the whole suite except conformance, the conformance harness alone with its own timeout, the storage packages on the reftable reference backend, both graft-agents build modes | yes |
+| `rc` | tags with `-rc` in the name | deep + the strict layers (fault injection, the git-master/prev matrix, the race detector) as **advisory** | deep blocks; the strict set never does |
+| `strict` | tags without `-rc` | deep + the strict layers as a **required** gate | yes, strict required |
 
-The same checks run locally:
+On the protected branches and the release tiers, the `quality-gate` step runs
+the quality gate (see below). After a fully green pipeline, the `checkpoint`
+step publishes the branch's verification checkpoint — formal releases and
+release candidates only — and `deploy/ci-verdict.sh` refuses a release whose
+commit the checkpoint does not cover. `.github/workflows/*.yml` are historical
+(left in place deliberately — they are not pushed anywhere): the same ideas
+now live in the forge pipeline above.
 
-```
-make test                       # the whole suite (alias of test-go)
-make test-conformance           # the conformance harness alone
-make race-go                    # the race detector
-make bench                      # the benchmarks
-make verify                     # mod-tidy, NOTICE, proto and lint
+The same commands run locally — the lanes are Makefile targets:
+
+```shell
+make ci-fast     # the quick lane (the dev loop)
+make ci-deep     # the full suite (needs PostgreSQL + DSN env)
+make ci-strict   # the strict layers on top of deep
 ```
 
 A single package, or a single test:
 
-```
+```shell
 TEST_PACKAGES=./internal/graft/branchgate TEST_OPTIONS="-count=1 -run=TestDecide" make test
 ```
 
 ## What CI does not run yet
 
-The targets below exist, but no workflow runs them. Locally, the bundled-Git
-matrix is green: `test-with-git-master` and `test-with-git-prev` pass the whole
-suite, as does `test-conformance` on its own. Two of the variants do not pass
-yet, and for suite reasons rather than environment ones:
+The targets below exist, but are not part of the CI gate today. Locally, the
+bundled-Git matrix `test-with-git-master` and `test-with-git-prev` passes the
+whole suite, as does `test-conformance` on its own. Two of the variants do
+not pass yet, and for suite reasons rather than environment ones:
 
-- `test-with-sha256`: the server-side repositories are SHA-256, but much of the
-  suite still creates the client-side ones with a plain `git init`, so the first
-  push fails on the format mismatch (`unsupported object format 'sha1'`).
+- `test-with-sha256`: the server-side repositories are SHA-256, but much of
+  the suite still creates the client-side ones with a plain `git init`, so the
+  first push fails on the format mismatch (`unsupported object format 'sha1'`).
 - `test-with-praefect`: the proxy topology fails in its setup, before the
   tested behaviour is reached (node authentication, repository creation).
 
-They are the next things to wire once they pass, in this order:
+They are the next things to wire once they pass:
 
-1. `make test-with-git-master`, `make test-with-git-prev` and
-   `make test-with-sha256`: the compatibility matrix. The suite must pass on
-   the Git versions the server supports, not only on the bundled one.
-2. `make test-with-praefect`: the topology where GitLab talks to a proxy that
-   fans out over several nodes.
-3. `make race-go`: the race detector over the concurrent paths (the lands, the
-   storage core, the land lanes).
-4. A scheduled job for the fault injection and load scenarios, which are slow
-   and flaky by nature and do not belong to the merge gate.
-5. A coverage gate and a mutation gate: `TEST_WITH_COVERAGE=1` writes a
-   report with no threshold enforced, and no workflow collects it. The graft
-   scope now has two wired targets — `make gate-coverage` (statement, block
-   and branch coverage of the graft-owned packages via tools/coverage/measure.sh)
-   and `make gate-mutation` (the mutation score of the security-critical
-   packages, 95% via tools/coverage/gomut-gate.sh, green today) — but no workflow
-   runs them yet. A complexity gate exists via `make gate-complexity` (red today:
-   the existing code exceeds the tool budget), and the full `make gate` is red
-   for that and for the file-length budget; wiring CI on top of it waits for
-   those defects to be fixed.
+1. `make test-with-sha256` and `make test-with-praefect` (the compatibility
+   variants that are red today).
+2. The Windows client build (the runner is a linux docker backend; the
+   Windows build from the historical GitHub workflow is out of scope).
+3. Load scenarios and benchmarks (`make bench` needs the full
+   gitlab.com/gitlab-org/gitlab.git mirror — a smoke run, not a gate).
+4. The old-style `TEST_WITH_COVERAGE=1` / `make gate` whole-tree gate: it is
+   red on today's tree (complexity/file-length budgets exceeded in existing
+   files, plus coverage-tool side effects) and is deliberately not wired into
+   the CI; wiring it waits for those defects to be fixed.
+
+The quality gates that are green on today's tree are wired into the `deep`
+tier's `quality-gate` step (`deploy/ci-gate.sh`):
+
+- `make gate-coverage` — the statement, block and branch coverage of the
+  graft-owned scope (internal/graft, cmd/graft, cmd/graft-bench, cmd/graft-cache,
+  cmd/graft-verify, sdk, internal/gitaly/server/auth), via the custom report
+  tool. It blocks on a test failure; the numbers print.
+- `make gate-mutation` — the mutation score of the security-critical packages
+  (agentkey, agentrefs, identity, lifecycle), required ≥ 95%, via
+  tools/coverage/gomut-gate.sh. Green today.
+- `make gate-complexity` — cyclomatic complexity over the tree, budget 15 —
+  **red today**: dozens of functions exceed the budget in the main module and
+  in tools/graft-agents (an honest, documented defect). The gate prints the
+  violations as an advisory line and never fails the step; fixing it means
+  extracting functions, not raising the budget.
+- The line/branch-coverage gates of the `ole-utils-ci` tool (the Go group:
+  `coverage`/`branch-coverage` with thresholds) and the file-length gate
+  remain unwired: the same wiring decision as the release gate — wait for
+  the findings to be fixed.

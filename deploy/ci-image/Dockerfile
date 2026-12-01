@@ -1,0 +1,60 @@
+# deploy/ci-image/Dockerfile
+#
+# The CI image of the forge pipeline for git-ai itself (the server, the
+# clients and the tools — this repository). ubuntu:24.04 base, the
+# distribution the server deploys on, with:
+#
+#   - the Go toolchain matching go.mod (1.26.0), staged from the host by
+#     deploy/ci-image/build.sh (a download is not assumed) — and the proxy
+#     the mirror chain actually reaches (goproxy.cn), so module downloads
+#     resolve through the working mirror instead of the unreachable default
+#   - the build toolchain of the bundled Git (meson, ninja, make, gcc and
+#     the libcurl/pcre2/zlib/ssl/expat/gettext dependencies)
+#   - postgresql-16 — the DSN tests connect through libpq; the pipeline
+#     starts it with `service postgresql start`
+#   - the graft CLI, statically linked and baked in at image build time
+#   - the quality gates (ole-utils-ci and gomut), baked in at image build
+#     time, so a gates step can run without a runtime download
+#   - a warm Go module cache for the repository (go mod download)
+#
+# Build it via deploy/ci-image/build.sh — the context staging (the host's
+# Go tree, the graft/gate binaries, the dependency files) lives there.
+
+FROM ubuntu:24.04
+
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates curl git build-essential gawk make \
+        meson ninja-build \
+        libcurl4-openssl-dev libexpat1-dev gettext libssl-dev zlib1g-dev libpcre2-dev \
+        postgresql-16 \
+    && rm -rf /var/lib/apt/lists/*
+
+# The Go toolchain the Makefile drives (GOTOOLCHAIN=local; go.mod names 1.26.0).
+# Staged by build.sh from the host — the version the repository develops with.
+COPY go-dir /usr/local/go
+ENV PATH=/usr/local/go/bin:$PATH
+
+# The mirror the network in this deployment reaches; the default proxy is
+# unreachable. Module downloads in the image honor it.
+ENV GOPROXY=https://goproxy.cn,direct
+
+# The graft CLI built from the ref the image was built from, statically
+# linked so a container can carry it without a runtime toolchain.
+COPY graft /usr/local/bin/graft
+RUN chmod 0755 /usr/local/bin/graft
+
+# The quality-gate tools, baked in: the gate step of the pipeline runs the
+# same binaries the repository's Makefile targets invoke.
+COPY ole-utils-ci /usr/local/bin/ole-utils-ci
+COPY gomut /usr/local/bin/gomut
+RUN chmod 0755 /usr/local/bin/ole-utils-ci /usr/local/bin/gomut
+
+# Warm the Go module cache for the repository. Only the dependency files are
+# copied here, so this layer is invalidated when they change, not on every
+# commit.
+COPY go.mod go.sum /src/
+COPY tools/graft-agents/go.mod tools/graft-agents/go.sum /src/tools/graft-agents/
+WORKDIR /src
+RUN go mod download && go -C tools/graft-agents mod download
+
+ENV GRAFT_CI_GO_VERSION=1.26.0
