@@ -22,6 +22,12 @@
 
 FROM ubuntu:24.04
 
+# Point apt at a mirror that actually answers from this network — the
+# default archives are unreachable from the runner. ustc mirrors the whole
+# pocket (noble, noble-updates, noble-backports, noble-security).
+RUN printf 'Types: deb\nURIs: http://mirrors.ustc.edu.cn/ubuntu/\nSuites: noble noble-updates noble-backports noble-security\nComponents: main universe restricted multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n' \
+        > /etc/apt/sources.list.d/ubuntu.sources && rm -f /etc/apt/sources.list
+
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates curl git build-essential gawk make \
         meson ninja-build \
