@@ -875,6 +875,11 @@ gate-complexity:
 ## the formal-release gate. The pipeline on the forge runs the same lanes
 ## (see .woodpecker.yaml); locals choose the lane directly. Deep/strict lanes
 ## need PostgreSQL (and the DSN environment of doc/graft/CI.md); the fast lane does not.
+##
+## The self-gating lanes read CI_COMMIT_BRANCH/CI_COMMIT_TAG (the pipeline's
+## environment). A local make has neither set, so ci-tier.sh would pick the
+## 'fast' tier and the deep/strict lanes would skip silently — hence the
+## local targets pin the tier that asks for the lane they run.
 .PHONY: ci-fast
 ## ci-fast: the quick lane — build, vet and the smoke tests.
 ci-fast:
@@ -884,17 +889,17 @@ ci-fast:
 ## ci-deep: the full suite — git, gitaly, graft and other, conformance alone,
 ## the reftable storage variants and graft-agents.
 ci-deep:
-	${Q}bash deploy/ci-lane.sh deep
+	${Q}CI_COMMIT_BRANCH=main bash deploy/ci-lane.sh deep
 
 .PHONY: ci-gate
 ## ci-gate: the quality gate — coverage, mutation (95%) and the complexity
 ## advisory. Runs on the protected branches and the release tiers only.
 ci-gate:
-	${Q}bash deploy/ci-gate.sh
+	${Q}CI_COMMIT_BRANCH=main bash deploy/ci-gate.sh
 
 .PHONY: ci-strict
 ## ci-strict: deep + the strict layers — fault injection, the git-master/prev
 ## compatibility matrix and the race detector (required on formal tags,
 ## advisory on RC tags).
 ci-strict:
-	${Q}bash deploy/ci-lane.sh strict
+	${Q}CI_COMMIT_TAG=v0.0.0-local bash deploy/ci-lane.sh strict
