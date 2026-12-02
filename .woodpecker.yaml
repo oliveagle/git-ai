@@ -27,11 +27,24 @@
 # the materialize step — in a subdirectory of the workspace ($CI_WORKSPACE/graft-src),
 # never $CI_WORKSPACE itself: the forge already checked the repository out
 # there, and graft clone refuses a non-empty directory. CI verifies what
-# graft landed, not what the mirror happened to carry. The materialize
-# step also copies the bundled-Git build baked into the image
+# graft landed, not what the mirror happened to carry.
+#
+# The materialize step strips the workspace metadata (.graft) before the
+# lanes run: the tests assert what a plain clone of the commit does — a CLI
+# launched in a directory with no workspace refuses with exit 2 — and a
+# workspace present in the tree would also feed the ambient address "$GRAFT_ADDRESS"
+# to commands that are supposed to report their own refusal. The tested tree
+# is therefore the plain tree of the commit, exactly what graft holds; the
+# lanes and the checkpoint step run in it, with no workspace behind them.
+# The materialize step also copies the bundled-Git build baked into the image
 # (/opt/git-ai-ci/build) into the worktree, so the lanes run without a
 # source fetch: the marker files and the meson build trees are already
 # up to date by construction.
+#
+# The checkpoint step therefore cannot run green set from a workspace (the
+# whole-tree check a workspace would give it, greenWholeTree, does not run);
+# it publishes with the repo flag instead (deploy/ci-checkpoint.sh),
+# certifying the tree of the commit that the lanes tested.
 #
 # After a fully green pipeline, the checkpoint step publishes it (only on the
 # release tiers): the checkpoint names the tag's commit and certifies the
@@ -61,6 +74,7 @@ steps:
       - export GRAFT_TOKEN="$(cat "$GRAFT_TOKEN_FILE")"
       - graft clone "$GRAFT_ADDRESS" "$GRAFT_REPO" "$CI_WORKSPACE/graft-src" --at "$CI_COMMIT_SHA"
       - test -f "$CI_WORKSPACE/graft-src/Makefile"
+      - rm -rf "$CI_WORKSPACE/graft-src/.graft"
       - cp -a /opt/git-ai-ci/build "$CI_WORKSPACE/graft-src/_build"
       - cat "$CI_WORKSPACE/graft-src/VERSION"
 

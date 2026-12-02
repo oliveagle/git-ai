@@ -15,10 +15,14 @@
 # status. A release that has no green pipeline behind its commit publishes
 # nothing, and the release gate refuses.
 #
-# The tree the checkpoint certifies is the tree the tests ran on: the command
-# runs in the workspace the materialize step materialized, with the same
-# commit ($CI_COMMIT_SHA), and green set refuses otherwise. The checkpoint is
-# published for the branch the release is cut from — main for a tag.
+# The tree the checkpoint certifies is the tree of the commit the tests
+# ran on: the pipeline materializes exactly that commit in a plain tree
+# (the materialize step strips .graft, so no workspace remains to check),
+# the lanes run in it, and this script builds the graft CLI from it. The
+# checkpoint is published with the -repo flag, certifying the tree of the
+# commit itself — the server-side tree of $CI_COMMIT_SHA, which is what the
+# lanes tested. The checkpoint is published for the branch the release
+# is cut from — main for a tag.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -33,6 +37,7 @@ esac
 
 [ -z "${CI_COMMIT_SHA:-}" ] && { echo "ci-checkpoint: no CI_COMMIT_SHA — not a pipeline run"; exit 0; }
 [ -z "${GRAFT_TOKEN_FILE:-}" ] && { echo "ci-checkpoint: no GRAFT_TOKEN_FILE — not a pipeline run"; exit 0; }
+[ -z "${GRAFT_REPO:-}" ] && { echo "ci-checkpoint: no GRAFT_REPO — not a pipeline run"; exit 0; }
 
 branch="${CI_COMMIT_BRANCH:-main}"
 export GRAFT_TOKEN="$(cat "$GRAFT_TOKEN_FILE")"
@@ -44,4 +49,4 @@ CGO_ENABLED=0 go build -trimpath -o "$grafta" ./cmd/graft
 args=()
 for suite in $suites; do args+=(--suite "$suite"); done
 echo "ci-checkpoint: publishing the checkpoint of $branch at $CI_COMMIT_SHA (suites: $suites)"
-"$grafta" green set --branch "$branch" --commit "$CI_COMMIT_SHA" "${args[@]}"
+"$grafta" green set --repo "$GRAFT_REPO" --branch "$branch" --commit "$CI_COMMIT_SHA" "${args[@]}"

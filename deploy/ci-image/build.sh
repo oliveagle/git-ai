@@ -71,6 +71,8 @@ cp "$work/ole-utils-ci" "$work/context/ole-utils-ci"
 cp "$work/gomut" "$work/context/gomut"
 cp "$repo/go.mod" "$repo/go.sum" "$work/context/"
 cp "$repo/tools/graft-agents/go.mod" "$repo/tools/graft-agents/go.sum" "$work/context/tools/graft-agents/"
+mkdir -p "$work/context/tools/gotestsum"
+cp "$repo/tools/gotestsum/go.mod" "$repo/tools/gotestsum/go.sum" "$work/context/tools/gotestsum/"
 
 docker build \
   -t "$tag" \

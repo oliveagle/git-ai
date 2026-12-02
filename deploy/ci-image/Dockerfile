@@ -71,9 +71,11 @@ RUN chmod -R a+r /opt/git-ai-ci/build
 
 COPY go.mod go.sum /src/
 COPY tools/graft-agents/go.mod tools/graft-agents/go.sum /src/tools/graft-agents/
+COPY tools/gotestsum/go.mod tools/gotestsum/go.sum /src/tools/gotestsum/
 WORKDIR /src
 RUN go mod download \
     && go -C tools/graft-agents mod download \
-    && chmod -R a+rX /usr/local/go-mod
+    && go -C tools/gotestsum mod download \
+    && chmod -R a+rwX /usr/local/go-mod
 
 ENV GRAFT_CI_GO_VERSION=1.26.0
