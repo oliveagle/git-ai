@@ -139,6 +139,13 @@ func (s *mirrorGateSource) MirrorState(ctx context.Context, repo *gitalypb.Repos
 			decided.PublishedAt = sync.PublishedAt
 			decided.Error = sync.Error
 			decided.Published = sync.Branches
+			// A disabled target is not measured: the policy ignores it, and
+			// a stale record written before a history rewrite must not
+			// break the status of the targets that are still live.
+			if !target.Enabled {
+				state.Targets = append(state.Targets, decided)
+				continue
+			}
 			lag, diverged, err := mirrorLag(ctx, local, branch, tip, sync)
 			if err != nil {
 				return MirrorGateState{}, err
