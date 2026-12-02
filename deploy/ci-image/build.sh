@@ -17,6 +17,9 @@
 #   - postgresql-16 and the build toolchain of the bundled Git
 #   - ole-utils-ci and gomut (the quality-gate tools), copied from the host
 #   - a warm Go module cache, downloaded inside the image build
+#   - the bundled Git builds (master, prev and mvcc), compiled once at
+#     image build time: the pipeline never fetches the source at run time
+#     (deploy/ci-image/bake-git.sh)
 #
 # The image is built on the runner host (.woodpecker.yaml steps run on it);
 # it is also tagged git-ai-ci:<commit> for a release to pin.
@@ -39,6 +42,11 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 git -C "$repo" worktree add -q --detach "$work/src" "$ref"
+# The bundled Git, baked once: the image carries the sources, the meson
+# build trees and the built binaries, so the pipeline never fetches at run
+# time. The mvcc pin lives only on GitLab, so it is built by the Makefile
+# rule that fetches it (deploy/ci-image/bake-git.sh).
+bash "$here/bake-git.sh" "$work/src"
 (cd "$work/src" && CGO_ENABLED=0 GOFLAGS=-mod=readonly go build \
   -trimpath -ldflags "-s -w -B gobuildid -X github.com/feder-cr/git-ai/internal/version.version=$version" \
   -o "$work/graft" ./cmd/graft)
@@ -50,6 +58,11 @@ for tool in ole-utils-ci gomut; do
   # to a host path.
   cp -L "$src" "$work/$tool"
 done
+
+mkdir -p "$work/context/bake/bin"
+cp -a "$work/src/_build/deps" "$work/context/bake/deps"
+cp -a "$work/src/_build/bin/gitaly-git-master" "$work/src/_build/bin/gitaly-git-prev" "$work/src/_build/bin/gitaly-git-mvcc" "$work/context/bake/bin/"
+cp -a "$work/src/_build/bin/gitaly-git-http-backend-master" "$work/src/_build/bin/gitaly-git-http-backend-prev" "$work/src/_build/bin/gitaly-git-http-backend-mvcc" "$work/src/_build/bin/gitaly-git-remote-http-master" "$work/src/_build/bin/gitaly-git-remote-http-prev" "$work/src/_build/bin/gitaly-git-remote-http-mvcc" "$work/context/bake/bin/"
 
 mkdir -p "$work/context/tools/graft-agents"
 cp "$work/graft" "$work/context/graft"

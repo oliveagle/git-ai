@@ -32,6 +32,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
         ca-certificates curl git build-essential gawk make \
         meson ninja-build \
         libcurl4-openssl-dev libexpat1-dev gettext libssl-dev zlib1g-dev libpcre2-dev \
+        pkg-config \
         postgresql-16 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -58,6 +59,9 @@ RUN chmod 0755 /usr/local/bin/ole-utils-ci /usr/local/bin/gomut
 # Warm the Go module cache for the repository. Only the dependency files are
 # copied here, so this layer is invalidated when they change, not on every
 # commit.
+COPY bake /opt/git-ai-ci/build
+RUN chmod -R a+r /opt/git-ai-ci/build
+
 COPY go.mod go.sum /src/
 COPY tools/graft-agents/go.mod tools/graft-agents/go.sum /src/tools/graft-agents/
 WORKDIR /src
