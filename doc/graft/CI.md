@@ -70,7 +70,15 @@ workflow is also out of scope here (the runner is a linux docker backend).
    the forge has already checked the repository out into $CI_WORKSPACE and
    `graft clone` refuses a non-empty directory. CI verifies what graft landed,
    not what the mirror happened to carry. (For a tag, the mirror and graft
-   hold the same commit.)
+   hold the same commit.) The materialize step then strips the workspace
+   metadata (`.graft`), so the lanes test the plain tree of the commit — the
+   tests assert what a plain clone of the commit does, and a workspace left
+   in the tree would feed the ambient address and repository from its state
+   to every command that is supposed to refuse on its own. The lanes also
+   run in a clean environment (no `GRAFT_ADDRESS`, no `GRAFT_REPO`, no
+   `GRAFT_TOKEN_FILE`) — the tests clear it themselves and expect the
+   refusal. Only the materialize step (graft clone) and the checkpoint step
+   (green set) carry the graft credentials.
 2. **fast-lane** — `deploy/ci-lane.sh fast` (skips unless the tier is fast)
 3. **deep-lane** — `deploy/ci-lane.sh deep` (skips unless the tier is deep,
    rc or strict)
@@ -97,10 +105,12 @@ Branch pushes publish no checkpoint: their verdicts live in the pipeline
 status, and the release path must not accept a checkpoint that an ordinary
 branch push published.
 
-The checkpoint is published from the workspace the tests ran on, with the
-same commit (`$CI_COMMIT_SHA`) the materialize step used — green set
-refuses a workspace that is sparse or carries another commit's tree, so the
-checkpoint certifies the tree the suite actually tested.
+The checkpoint is published from the plain tree the lanes ran on, with the
+same commit (`$CI_COMMIT_SHA`) the materialize step used — via
+`graft green set --repo <repo>` (deploy/ci-checkpoint.sh), not from a
+workspace. The workspace whole-tree check greenWholeTree does not run in
+the CI path, so the checkpoint certifies the tree of the commit itself —
+the server-side tree of `$CI_COMMIT_SHA`, which is what the lanes tested.
 
 
 ### The quality gate
