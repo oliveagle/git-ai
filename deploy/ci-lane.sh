@@ -45,6 +45,10 @@ if [[ "$matches" != "true" ]]; then
   echo "ci-lane: tier '$tier' — the '$lane' lane does nothing"
   exit 0
 fi
+# Re-run as the ubuntu user of the image when the lane starts as root —
+# the tests simulate failed writes via permission bits, which a root process
+# never obeys. See deploy/ci-run-as-ubuntu.sh.
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ci-run-as-ubuntu.sh"
 echo "ci-lane: tier '$tier' — the '$lane' lane"
 
 # The Makefile honors the rerun policy of the GitHub workflows this pipeline

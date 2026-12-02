@@ -35,6 +35,10 @@ case "$tier" in
     ;;
 esac
 
+# Re-run as the ubuntu user of the image when the gate starts as root —
+# the coverage and mutation measurements run the suite, which fails writes
+# via permission bits under a root process. See deploy/ci-run-as-ubuntu.sh.
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ci-run-as-ubuntu.sh"
 governance="${CI:-}"
 if [[ -z "$governance" ]]; then
   # Same rerun policy the lanes use: a re-run failure that passes again

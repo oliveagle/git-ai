@@ -43,7 +43,14 @@ ENV PATH=/usr/local/go/bin:$PATH
 
 # The mirror the network in this deployment reaches; the default proxy is
 # unreachable. Module downloads in the image honor it.
-ENV GOPROXY=https://goproxy.cn,direct
+ENV GOPATH=/usr/local/go-mod GOMODCACHE=/usr/local/go-mod GOPROXY=https://goproxy.cn,direct GOCACHE=/ci/gocache
+
+# A world-writable build cache and a world-readable module cache: the lanes
+# re-execute the test commands as the non-root ubuntu user (deploy/ci-lane.sh)
+# because the tests fail writes via permission bits (a read-only directory),
+# which a root process never obeys. The image itself stays root — the deep
+# lane starts postgres as root.
+RUN mkdir -p /usr/local/go-mod /ci/gocache && chmod 777 /ci/gocache
 
 # The graft CLI built from the ref the image was built from, statically
 # linked so a container can carry it without a runtime toolchain.
@@ -65,6 +72,8 @@ RUN chmod -R a+r /opt/git-ai-ci/build
 COPY go.mod go.sum /src/
 COPY tools/graft-agents/go.mod tools/graft-agents/go.sum /src/tools/graft-agents/
 WORKDIR /src
-RUN go mod download && go -C tools/graft-agents mod download
+RUN go mod download \
+    && go -C tools/graft-agents mod download \
+    && chmod -R a+rX /usr/local/go-mod
 
 ENV GRAFT_CI_GO_VERSION=1.26.0
