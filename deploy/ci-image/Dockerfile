@@ -14,7 +14,9 @@
 #     starts it with `service postgresql start`
 #   - the graft CLI, statically linked and baked in at image build time
 #   - the quality gates (ole-utils-ci and gomut), baked in at image build
-#     time, so a gates step can run without a runtime download
+#     time, so a gates step can run without a runtime download — and the
+#     two host tools the gates shell out to (rg for measure.sh, jq for
+#     gomut-gate.sh), so the gates step does not fail on a missing binary
 #   - a warm Go module cache for the repository (go mod download)
 #
 # Build it via deploy/ci-image/build.sh — the context staging (the host's
@@ -33,6 +35,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
         meson ninja-build \
         libcurl4-openssl-dev libexpat1-dev gettext libssl-dev zlib1g-dev libpcre2-dev \
         pkg-config \
+        jq ripgrep \
         postgresql-16 \
     && rm -rf /var/lib/apt/lists/*
 

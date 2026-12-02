@@ -145,6 +145,9 @@ from the host). It carries:
 
 - the graft CLI, statically linked, built from the named ref
 - ole-utils-ci and gomut (the quality-gate tools), copied from the host
+- rg and jq — the two host tools the gates shell out to (rg for
+  tools/coverage/measure.sh, jq for tools/coverage/gomut-gate.sh), so the
+  gate step does not fail on a missing binary
 - the Go proxy the network reaches (goproxy.cn) — the default proxy is
   unreachable from the runner
 - the Go toolchain of the host (staged from /usr/local/go; go.mod names 1.26.0)
