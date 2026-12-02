@@ -1,7 +1,7 @@
 # The forge CI of git-ai itself — the server, the clients and the tools of
 # graft (this repository), not the CI of a repository graft develops.
 #
-# It runs on every push, and the same pipeline covers the three depths in
+# It runs on every push, and the same pipeline covers the depth tiers in
 # deploy/ci-tier.sh:
 #
 #   push to a feature branch        the fast lane: build, vet and the quick
@@ -32,18 +32,25 @@
 # The materialize step strips the workspace metadata (.graft) before the
 # lanes run: the tests assert what a plain clone of the commit does — a CLI
 # launched in a directory with no workspace refuses with exit 2 — and a
-# workspace present in the tree would also feed the ambient address "$GRAFT_ADDRESS"
-# to commands that are supposed to report their own refusal. The tested tree
-# is therefore the plain tree of the commit, exactly what graft holds; the
-# lanes and the checkpoint step run in it, with no workspace behind them.
+# workspace present in the tree would also feed the ambient address and
+# repository from state.json to commands that are supposed to report their
+# own refusal. The lanes also run in a clean environment: no GRAFT_ADDRESS,
+# no GRAFT_REPO, no GRAFT_TOKEN_FILE — the tests set GRAFT_ADDRESS to ""
+# themselves and expect the refusal; an ambient one would redirect them to
+# the live server and fail the run. Only the materialize step (graft clone)
+# and the checkpoint step (green set) carry the graft credentials. The
+# tested tree is therefore the plain tree of the commit, exactly what graft
+# holds; the lanes and the checkpoint step run in it, with no workspace and
+# no network behind them.
+#
 # The materialize step also copies the bundled-Git build baked into the image
 # (/opt/git-ai-ci/build) into the worktree, so the lanes run without a
 # source fetch: the marker files and the meson build trees are already
 # up to date by construction.
 #
-# The checkpoint step therefore cannot run green set from a workspace (the
-# whole-tree check a workspace would give it, greenWholeTree, does not run);
-# it publishes with the repo flag instead (deploy/ci-checkpoint.sh),
+# The checkpoint step therefore cannot run green set from a workspace
+# (the whole-tree check a workspace would give it, greenWholeTree, does not
+# run); it publishes with the -repo flag instead (deploy/ci-checkpoint.sh),
 # certifying the tree of the commit that the lanes tested.
 #
 # After a fully green pipeline, the checkpoint step publishes it (only on the
@@ -81,10 +88,6 @@ steps:
   - name: fast-lane
     image: git-ai-ci:v1
     depends_on: [materialize]
-    environment:
-      GRAFT_ADDRESS: tcp://192.168.2.190:8076
-      GRAFT_REPO: git-ai.git
-      GRAFT_TOKEN_FILE: /run/graft/token
     commands:
       - cd "$CI_WORKSPACE/graft-src"
       - bash deploy/ci-lane.sh fast
@@ -93,9 +96,6 @@ steps:
     image: git-ai-ci:v1
     depends_on: [materialize]
     environment:
-      GRAFT_ADDRESS: tcp://192.168.2.190:8076
-      GRAFT_REPO: git-ai.git
-      GRAFT_TOKEN_FILE: /run/graft/token
       GRAFT_TEST_POSTGRES_DSN: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
       PGHOST: 127.0.0.1
       PGPORT: "5432"
@@ -110,9 +110,6 @@ steps:
     image: git-ai-ci:v1
     depends_on: [deep-lane]
     environment:
-      GRAFT_ADDRESS: tcp://192.168.2.190:8076
-      GRAFT_REPO: git-ai.git
-      GRAFT_TOKEN_FILE: /run/graft/token
       GRAFT_TEST_POSTGRES_DSN: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
       PGHOST: 127.0.0.1
       PGPORT: "5432"
@@ -127,9 +124,6 @@ steps:
     image: git-ai-ci:v1
     depends_on: [deep-lane]
     environment:
-      GRAFT_ADDRESS: tcp://192.168.2.190:8076
-      GRAFT_REPO: git-ai.git
-      GRAFT_TOKEN_FILE: /run/graft/token
       GRAFT_TEST_POSTGRES_DSN: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
       PGHOST: 127.0.0.1
       PGPORT: "5432"
