@@ -5,7 +5,6 @@
 #
 # Usage:
 #   bake-git.sh <tree-root>
-#
 # The bake carries:
 #   _build/deps/git-master/  the source tree and the meson build tree
 #   _build/deps/git-prev/    the same, for the default build
@@ -16,6 +15,9 @@
 #                            stripped — the same content the Makefile's
 #                            own recipe writes)
 #   _build/bin/gitaly-git-*  the nine built binaries
+#   _build/bin/git-filter-repo  the one-file git-filter-repo tool (a
+#                            prepare-tests prerequisite), with its marker
+#                            old so make never re-fetches at run time
 #
 # The master and prev pins come from GitHub tarballs (the default make
 # chain fetches them from GitLab, which this network cannot reach). The
@@ -40,10 +42,17 @@ if [ -n "${BAKE_SOURCE:-}" ]; then
   [ -d "$src_bin" ] || { echo "bake-git: BAKE_SOURCE=$src has no _build/bin" >&2; exit 1; }
   count="$(find "$src_bin" -maxdepth 1 -name 'gitaly-git-*' -type f | wc -l)"
   [ "$count" -ge 9 ] || { echo "bake-git: BAKE_SOURCE=$src has only $count gitaly-git-* binaries (need at least 9)" >&2; exit 1; }
+  [ -f "$src_bin/git-filter-repo" ] || { echo "bake-git: BAKE_SOURCE=$src has no git-filter-repo — the pipeline would fetch it at run time" >&2; exit 1; }
+  fr_version="$(sed -n 's/^GIT_FILTER_REPO_VERSION ?= //p' "$root/Makefile" | head -1)"
+  [ -n "$fr_version" ] || { echo "bake-git: cannot read GIT_FILTER_REPO_VERSION from the Makefile" >&2; exit 1; }
   mkdir -p "$deps"
   cp -a "$src_deps/." "$deps/"
   mkdir -p "$bin"
   find "$src_bin" -maxdepth 1 -name 'gitaly-git-*' -type f -print -exec cp -a {} "$bin/" \;
+  cp -a "$src_bin/git-filter-repo" "$bin/git-filter-repo"
+  marker="$deps/git-filter-repo.version"
+  printf '%s' "$fr_version" > "$marker"
+  touch -d '2020-01-01 00:00:00' "$marker"
   printf 'bake-git: reused the validated bake at %s\n  master: %s\n  prev:   %s\n  mvcc:   %s\n' \
     "$src" \
     "$("$bin/gitaly-git-master" --version)" \
@@ -105,10 +114,18 @@ mkdir -p "$deps/git-mvcc"
   echo "bake-git: make build-bundled-git failed — see $deps/.bake-build.log" >&2
   exit 1
 }
+# git-filter-repo: the Makefile target (a prepare-tests prerequisite) fetches
+# the upstream script, which the pipeline cannot do at run time. Bake it the
+# way the Makefile would, then leave the marker old so make never re-fetches.
+( cd "$root" && make git-filter-repo > "$deps/.git-filter-repo-build.log" 2>&1 ) || {
+  echo "bake-git: could not bake git-filter-repo — the network's github.com is unreachable" >&2
+  exit 1
+}
+touch -d '2020-01-01 00:00:00' "$deps/git-filter-repo.version"
 
 # Drop the Go binaries that the pipeline re-creates: the bake carries the
 # embedded git binaries only.
-find "$bin" -maxdepth 1 -type f ! -name 'gitaly-git-*' -print -delete
+find "$bin" -maxdepth 1 -type f ! -name 'gitaly-git-*' ! -name 'git-filter-repo' -print -delete
 
 bin_count="$(find "$bin" -name 'gitaly-git-*' -print | wc -l)"
 [ "$bin_count" -ge 9 ] || { echo "bake-git: expected 9 gitaly-git-* binaries, found $bin_count" >&2; exit 1; }

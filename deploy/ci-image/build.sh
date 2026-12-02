@@ -17,9 +17,9 @@
 #   - postgresql-16 and the build toolchain of the bundled Git
 #   - ole-utils-ci and gomut (the quality-gate tools), copied from the host
 #   - a warm Go module cache, downloaded inside the image build
-#   - the bundled Git builds (master, prev and mvcc), compiled once at
-#     image build time: the pipeline never fetches the source at run time
-#     (deploy/ci-image/bake-git.sh)
+#   - the bundled Git builds (master, prev and mvcc) and the git-filter-repo
+#     tool, compiled once at image build time — the pipeline never fetches
+#     the sources or the tool at run time (deploy/ci-image/bake-git.sh)
 #
 # The image is built on the runner host (.woodpecker.yaml steps run on it);
 # it is also tagged git-ai-ci:<commit> for a release to pin.
@@ -63,6 +63,7 @@ mkdir -p "$work/context/bake/bin"
 cp -a "$work/src/_build/deps" "$work/context/bake/deps"
 cp -a "$work/src/_build/bin/gitaly-git-master" "$work/src/_build/bin/gitaly-git-prev" "$work/src/_build/bin/gitaly-git-mvcc" "$work/context/bake/bin/"
 cp -a "$work/src/_build/bin/gitaly-git-http-backend-master" "$work/src/_build/bin/gitaly-git-http-backend-prev" "$work/src/_build/bin/gitaly-git-http-backend-mvcc" "$work/src/_build/bin/gitaly-git-remote-http-master" "$work/src/_build/bin/gitaly-git-remote-http-prev" "$work/src/_build/bin/gitaly-git-remote-http-mvcc" "$work/context/bake/bin/"
+cp -a "$work/src/_build/bin/git-filter-repo" "$work/context/bake/bin/"
 
 mkdir -p "$work/context/tools/graft-agents"
 cp "$work/graft" "$work/context/graft"
