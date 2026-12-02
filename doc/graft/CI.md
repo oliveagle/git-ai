@@ -220,3 +220,17 @@ The checkpoint step does not publish outside a pipeline (no
   (it is CPU-bound and wants the runner to itself), but the remaining
   packages run in one step for now — the formal gate favors correctness on
   a schedule over wall-clock time.
+
+### The re-exec and the per-run build cache
+
+Every lane and the gate re-execute as the ubuntu user of the CI image when
+they start as root (`deploy/ci-run-as-ubuntu.sh`) — the suite simulates failed
+writes via permission bits, which a root process never obeys. The re-exec
+also owns the Go build cache (`/ci/gocache`): the pipeline's per-run workspace
+volume shadows the image's baked chmod-777 `/ci/gocache`, so the mkdir in the
+re-exec would otherwise leave an unwritable 755 directory for ubuntu — the
+step dies on `go` before the build starts. The fix is to chmod the cache in
+the re-exec, where it lives, with the same 777 the image bakes.
+
+The lanes therefore always see the same cache permissions, whether the
+workspace is a bind mount or a per-pipeline volume.
