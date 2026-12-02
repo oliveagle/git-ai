@@ -269,6 +269,37 @@ func fakeEntries(tb testing.TB) ([]landTreeEntry, map[string]string) {
 	}, contents
 }
 
+
+// fsSymlinkLimit probes the actual longest target of a symbolic link that the file system in dir
+// takes: the nominal limit Linux promises (PATH_MAX - 1) is what the file systems of Linux
+// support, but not every file system (an overlay mount, for instance) takes the same length.
+// The tests in this file adapt to what the file system takes instead of hardcoding the limit.
+func fsSymlinkLimit(t *testing.T, dir string) int {
+	t.Helper()
+	canWrite := func(size int) bool {
+		probe := filepath.Join(dir, fmt.Sprintf(".probe-%d", size))
+		if err := os.Symlink(strings.Repeat("t", size), probe); err != nil {
+			return false
+		}
+		_ = os.Remove(probe)
+		return true
+	}
+	// The nominal limit is always tried first: a filesystem that takes it never needs a search.
+	if canWrite(landMaxLinkTarget) {
+		return landMaxLinkTarget
+	}
+	lo, hi := 1, landMaxLinkTarget-1
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if canWrite(mid) {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return lo
+}
+
 // TestLandMaterialize_refusesWhatLeavesTheDirectory: a path that is not clean, that is absolute or that
 // goes up, and an entry under a symbolic link that was written, are refused.
 func TestLandMaterialize_refusesWhatLeavesTheDirectory(t *testing.T) {
@@ -837,10 +868,11 @@ func TestLandMaterialize_refusesWhatTheFileSystemWouldNot(t *testing.T) {
 		t.Parallel()
 
 		dir := t.TempDir()
-		require.NoError(t, materializeFake(t, dir, fakeTreeEntry{link, "l", strings.Repeat("t", 4095)}))
+		limit := fsSymlinkLimit(t, dir)
+		require.NoError(t, materializeFake(t, dir, fakeTreeEntry{link, "l", strings.Repeat("t", limit)}))
 		got, err := os.Readlink(filepath.Join(dir, "l"))
 		require.NoError(t, err)
-		require.Len(t, got, 4095)
+		require.Len(t, got, limit)
 	})
 
 	t.Run("a context that ended stops the next entry", func(t *testing.T) {
@@ -876,16 +908,18 @@ func TestLandMaterialize_theDirectoryClauseOfPathMax(t *testing.T) {
 }
 
 // TestLandCheckoutTree_aSymlinkHeavyTreeStaysSmall: the targets of the links are not kept. A tree of
-// 20000 links to one 4095-byte blob would hold 80 MB of targets in the entries; what is kept is the
-// paths, which is a fraction of it. The heap is read while the checkout is complete and not yet
-// checked, when everything it keeps is live. Not parallel: the heap is the process's.
+// 20000 links to one blob of the file system's limit would hold tens of MB of targets in the entries;
+// what is kept is the paths, which is a fraction of it. The heap is read while the checkout is
+// complete and not yet checked, when everything it keeps is live. Not parallel: the heap is the
+// process's.
 func TestLandCheckoutTree_aSymlinkHeavyTreeStaysSmall(t *testing.T) {
 	ctx := testhelper.Context(t)
 	cfg := testcfg.Build(t)
 	repoProto, repoPath := gittest.CreateRepository(t, ctx, cfg, gittest.CreateRepositoryConfig{SkipCreationViaService: true})
 	repo := localrepo.NewTestRepo(t, cfg, repoProto)
 
-	blob := gittest.WriteBlob(t, cfg, repoPath, []byte(strings.Repeat("a", 4095)))
+	limit := fsSymlinkLimit(t, t.TempDir())
+	blob := gittest.WriteBlob(t, cfg, repoPath, []byte(strings.Repeat("a", limit)))
 	var links []gittest.TreeEntry
 	for i := 0; i < 1000; i++ {
 		links = append(links, gittest.TreeEntry{Mode: "120000", Path: fmt.Sprintf("l%04d", i), OID: blob})
@@ -908,11 +942,15 @@ func TestLandCheckoutTree_aSymlinkHeavyTreeStaysSmall(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, landCheckoutTreeThen(ctx, repo, tree, dir, landCheckoutLimits{entries: 100000, depth: 64, pathBytes: landMaxPathBytes}, func() { during = heap() }))
 	grew := int64(during) - int64(before)
-	t.Logf("heap while the checkout is complete: +%d KiB for 20000 links of 4095 bytes", grew/1024)
-	require.Less(t, grew, int64(24<<20), "the targets of the links are not kept")
+	// Kept would be 20000 links times the limit; the threshold is the smaller of the nominal
+	// bound and three quarters of that, so the assertion holds whatever the file system takes.
+	kept := int64(20000) * int64(limit)
+	threshold := min(int64(24<<20), kept*3/4)
+	t.Logf("heap while the checkout is complete: +%d KiB for 20000 links of %d-byte targets (threshold %d KiB)", grew/1024, limit, threshold/1024)
+	require.Less(t, grew, threshold, "the targets of the links are not kept")
 	got, err := os.Readlink(filepath.Join(dir, "n19", "l0999"))
 	require.NoError(t, err)
-	require.Len(t, got, 4095)
+	require.Len(t, got, limit)
 }
 
 // TestLandCheckMaterialized_stopsWithItsContext: the read-back looks at the context at every entry and

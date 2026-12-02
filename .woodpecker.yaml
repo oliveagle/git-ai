@@ -103,6 +103,7 @@ steps:
     commands:
       - cd "$CI_WORKSPACE/graft-src"
       - sed -i 's/scram-sha-256/trust/g' /etc/postgresql/16/main/pg_hba.conf
+      - sed -i 's/^max_connections = 100/max_connections = 500/' /etc/postgresql/16/main/postgresql.conf
       - service postgresql start
       - bash deploy/ci-lane.sh deep
 
@@ -117,6 +118,7 @@ steps:
     commands:
       - cd "$CI_WORKSPACE/graft-src"
       - sed -i 's/scram-sha-256/trust/g' /etc/postgresql/16/main/pg_hba.conf
+      - sed -i 's/^max_connections = 100/max_connections = 500/' /etc/postgresql/16/main/postgresql.conf
       - service postgresql start
       - bash deploy/ci-gate.sh
 
@@ -131,6 +133,7 @@ steps:
     commands:
       - cd "$CI_WORKSPACE/graft-src"
       - sed -i 's/scram-sha-256/trust/g' /etc/postgresql/16/main/pg_hba.conf
+      - sed -i 's/^max_connections = 100/max_connections = 500/' /etc/postgresql/16/main/postgresql.conf
       - service postgresql start
       - bash deploy/ci-lane.sh strict
 
