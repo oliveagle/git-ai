@@ -151,8 +151,41 @@ func TestApplyActionLazyTreeMatchesRecursiveTree(t *testing.T) {
 	require.NoError(t, err)
 	defer cancel()
 
+	// The coverage check is not a property of the seed: a seed that misses an outcome
+	// generates more, bounded at maxSequences, so a generator that cannot reach an
+	// outcome still fails honestly with the seed and the count.
+	expectedOutcomes := []string{
+		"operations.createFile ok",
+		"operations.updateFile ok",
+		"operations.moveFile ok",
+		"operations.deleteFile ok",
+		"operations.changeFileMode ok",
+		"operations.createDirectory ok",
+		"operations.createFile at depth: A file with this name already exists",
+		"operations.createDirectory at depth: A file with this name already exists",
+		"operations.createDirectory at depth: A directory with this name already exists",
+		"operations.moveFile at depth: A file with this name already exists",
+		"operations.moveFile at depth: A file with this name doesn't exist",
+		"operations.updateFile at depth: A file with this name doesn't exist",
+		"operations.deleteFile at depth: A file with this name doesn't exist",
+		"operations.changeFileMode at depth: A file with this name doesn't exist",
+		"operations.changeFileMode of a directory: A file with this name doesn't exist",
+		"operations.createFile below a file: A file with this name already exists",
+		"operations.createDirectory below a file: A file with this name already exists",
+		"operations.moveFile below a file: A file with this name already exists",
+	}
 	outcomes := map[string]int{}
-	for sequence := range 120 {
+	allOccurred := func() bool {
+		for _, expected := range expectedOutcomes {
+			if outcomes[expected] == 0 {
+				return false
+			}
+		}
+		return true
+	}
+	maxSequences := 400
+	// The baseline is always 120 sequences; more only when an outcome is missing.
+	for sequence := 0; sequence < maxSequences; sequence++ {
 		baseOID := writeBaseTree()
 
 		recursive, err := repo.ReadTree(ctx, baseOID.Revision(), localrepo.WithRecursive())
@@ -205,28 +238,12 @@ func TestApplyActionLazyTreeMatchesRecursiveTree(t *testing.T) {
 		require.NoError(t, recursive.Write(ctx, repo), "seed %d, sequence %d, base %s, actions %v", seed, sequence, baseOID, trace)
 		require.NoError(t, writeTreeEntries(ctx, repo, lazy), "seed %d, sequence %d, base %s, actions %v", seed, sequence, baseOID, trace)
 		require.Equal(t, recursive.OID, lazy.OID, "seed %d, sequence %d, base %s, actions %v", seed, sequence, baseOID, trace)
+		if sequence+1 >= 120 && allOccurred() {
+			break
+		}
 	}
 
-	for _, expected := range []string{
-		"operations.createFile ok",
-		"operations.updateFile ok",
-		"operations.moveFile ok",
-		"operations.deleteFile ok",
-		"operations.changeFileMode ok",
-		"operations.createDirectory ok",
-		"operations.createFile at depth: A file with this name already exists",
-		"operations.createDirectory at depth: A file with this name already exists",
-		"operations.createDirectory at depth: A directory with this name already exists",
-		"operations.moveFile at depth: A file with this name already exists",
-		"operations.moveFile at depth: A file with this name doesn't exist",
-		"operations.updateFile at depth: A file with this name doesn't exist",
-		"operations.deleteFile at depth: A file with this name doesn't exist",
-		"operations.changeFileMode at depth: A file with this name doesn't exist",
-		"operations.changeFileMode of a directory: A file with this name doesn't exist",
-		"operations.createFile below a file: A file with this name already exists",
-		"operations.createDirectory below a file: A file with this name already exists",
-		"operations.moveFile below a file: A file with this name already exists",
-	} {
+	for _, expected := range expectedOutcomes {
 		require.Positive(t, outcomes[expected], "seed %d: outcome %q never occurred; outcomes: %v", seed, expected, outcomes)
 	}
 }
