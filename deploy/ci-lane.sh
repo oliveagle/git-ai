@@ -51,6 +51,23 @@ fi
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ci-run-as-ubuntu.sh"
 echo "ci-lane: tier '$tier' — the '$lane' lane"
 
+# Tests that compare the machine git against the server's bundled git, and
+# that read reftable repositories, need the machine git at git 2.45 or newer.
+# The distribution git is older, so the bundled build stands in for it
+# (doc/graft/TESTING.md). The bundled binary is not installed where git would
+# find its subcommands, so it runs with GIT_EXEC_PATH pointing at the directory
+# that holds them — a stock git has to be invoked the way the machine would,
+# and that is part of how it is invoked.
+use_bundled_git() {
+  local gitdir="$root/_build/deps/git-prev/build"
+  if [ -x "$gitdir/git" ]; then
+    export PATH="$gitdir:$PATH"
+    export GIT_EXEC_PATH="$gitdir"
+    echo "ci-lane: bundled git ($("$gitdir/git" --version)) in PATH"
+  fi
+}
+
+
 # The Makefile honors the rerun policy of the GitHub workflows this pipeline
 # replaces; export it so a re-run failure that passes again leaves the lane
 # green, with its visibility kept.
@@ -66,6 +83,7 @@ cmd_fast() {
 }
 
 cmd_deep() {
+  use_bundled_git
   make build
   echo "ci-lane: the whole suite except conformance"
   make test-go TEST_PACKAGES="$(go list ./... | sed '/internal\/graft\/conformance$/d' | tr '\n' ' ')"
@@ -80,6 +98,7 @@ cmd_deep() {
 }
 
 cmd_strict() {
+  use_bundled_git
   echo "ci-lane: fault injection — chaos, storage crash, GC across nodes"
   make test-go TEST_PACKAGES='./internal/graft/e2e' \
     TEST_OPTIONS="-count=1 -p=1 -run 'TestChaos|TestStorageCrashInjection|TestStorageGCAcrossNodes'"

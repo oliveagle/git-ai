@@ -67,13 +67,8 @@ prerequisites fail the run rather than skip when they are missing:
   is set, again on PostgreSQL. CI starts a `postgres:16-alpine` service with
   trust authentication; a container with `POSTGRES_HOST_AUTH_METHOD=trust`
   and a published port is enough.
-- **Git 2.45 or newer in `PATH`.** The conformance harness runs the machine's
-  git as the reference client and compares it with the server's bundled git,
-  and the authoritative storage modes serve reftable repositories, which older
-  git cannot read (`unknown repository extension: refstorage`). The bundled
-  versions are built under `_build/deps/git-*`; use one of them when the
-  distribution's git is older, or the comparison measures a version
-  difference instead of the server.
+- **Git 2.45 or newer in `PATH`.** The conformance harness runs the machine's git as the reference client and compares it with the server's bundled git, and the authoritative storage modes serve reftable repositories, which older git cannot read (`unknown repository extension: refstorage`). The bundled versions are built under `_build/deps/git-*`; use one of them when the distribution's git is older, or the comparison measures a version difference instead of the server.
+  A bundled git binary is not installed where git would find its subcommands (its exec path, `git --exec-path`, is a directory that does not exist), so it has to run with `GIT_EXEC_PATH` exported pointing at the directory that holds those subcommands — as the CI lanes do — or every subcommand dispatched through PATH fails under the test harness's own guard wrapper.
 - **Go 1.26.** The Makefile exports `GOTOOLCHAIN=local`, so the `go` in `PATH`
   has to be the version `go.mod` names, not a toolchain it would download.
 - **A temporary directory that behaves like the tests assume.**

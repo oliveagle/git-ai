@@ -158,6 +158,14 @@ func stockEnv(home string) []string {
 	if format := os.Getenv("GITALY_TEST_REF_FORMAT"); format != "" {
 		env = append(env, "GIT_DEFAULT_REF_FORMAT="+format)
 	}
+	// A bundled stock git (the one the CI lanes put on PATH when the machine's
+	// git is too old) is not installed where git would find its subcommands,
+	// so the lane exports GIT_EXEC_PATH pointing at the directory that holds
+	// them. It is the stock git's own invocation mechanism and nothing else,
+	// so it passes through unchanged.
+	if execPath := os.Getenv("GIT_EXEC_PATH"); execPath != "" {
+		env = append(env, "GIT_EXEC_PATH="+execPath)
+	}
 	return env
 }
 
