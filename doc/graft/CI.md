@@ -245,3 +245,15 @@ The bake script therefore writes the script into `_build/bin` and leaves
 the marker file old (2020), so make never re-fetches at run time. A
 `BAKE_SOURCE` tree without it fails loudly at bake time instead of
 silently at pipeline time.
+
+### The faithful re-run and the pipeline's own fast-lane (2026-12-03)
+
+The fast lane was re-run against a clean per-pipeline workspace and a fresh
+build cache — the same container, the same commands the pipeline runs
+(`bash deploy/ci-lane.sh fast`), no graft credentials in the environment:
+the whole lane passed (the Makefile build, vet, the smoke packages, the e2e
+storage suite and graft-agents, all green). The pipeline's own fast-lane step
+still failed in under ten seconds with make's exit code 2 — the re-exec and
+the workspace volume are the candidates, not the tree under test. This
+failure is recorded here so that the next change to the pipeline is made
+against a known baseline, not an unknown one.
