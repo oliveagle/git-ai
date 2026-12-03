@@ -43,7 +43,7 @@ if [ -n "${BAKE_SOURCE:-}" ]; then
   count="$(find "$src_bin" -maxdepth 1 -name 'gitaly-git-*' -type f | wc -l)"
   [ "$count" -ge 9 ] || { echo "bake-git: BAKE_SOURCE=$src has only $count gitaly-git-* binaries (need at least 9)" >&2; exit 1; }
   [ -f "$src_bin/git-filter-repo" ] || { echo "bake-git: BAKE_SOURCE=$src has no git-filter-repo — the pipeline would fetch it at run time" >&2; exit 1; }
-  fr_version="$(sed -n 's/^GIT_FILTER_REPO_VERSION ?= //p' "$root/Makefile" | head -1)"
+  fr_version="$(sed -n 's/^GIT_FILTER_REPO_VERSION[[:space:]]*?=[[:space:]]*//p' "$root/Makefile" | head -1)"
   [ -n "$fr_version" ] || { echo "bake-git: cannot read GIT_FILTER_REPO_VERSION from the Makefile" >&2; exit 1; }
   mkdir -p "$deps"
   cp -a "$src_deps/." "$deps/"
@@ -61,8 +61,8 @@ if [ -n "${BAKE_SOURCE:-}" ]; then
   exit 0
 fi
 
-master_sha="$(sed -n 's/^GIT_VERSION_MASTER ?= //p' "$root/Makefile" | head -1)"
-prev_sha="$(sed -n 's/^GIT_VERSION_PREV ?= //p' "$root/Makefile" | head -1)"
+master_sha="$(sed -n 's/^GIT_VERSION_MASTER[[:space:]]*?=[[:space:]]*//p' "$root/Makefile" | head -1)"
+prev_sha="$(sed -n 's/^GIT_VERSION_PREV[[:space:]]*?=[[:space:]]*//p' "$root/Makefile" | head -1)"
 [ -n "$master_sha" ] || { echo "bake-git: cannot read GIT_VERSION_MASTER from the Makefile" >&2; exit 1; }
 [ -n "$prev_sha" ] || { echo "bake-git: cannot read GIT_VERSION_PREV from the Makefile" >&2; exit 1; }
 
