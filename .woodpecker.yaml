@@ -42,6 +42,12 @@
 # tested tree is therefore the plain tree of the commit, exactly what graft
 # holds; the lanes and the checkpoint step run in it, with no workspace and
 # no network behind them.
+# The forge checkout that creates $CI_WORKSPACE does not belong to the tested
+# tree, but its .git sits above the materialized tree - ubuntu cannot operate
+# on a .git owned by another user, and Go would stamp the build with the
+# forge checkout commit. Every step that builds or tests the tested tree sets
+# GOFLAGS=-buildvcs=false, so the go tool never asks the git repo above the
+# tree anything (the tested tree carries no VCS metadata of its own).
 #
 # The materialize step also copies the bundled-Git build baked into the image
 # (/opt/git-ai-ci/build) into the worktree, so the lanes run without a
@@ -88,6 +94,8 @@ steps:
   - name: fast-lane
     image: git-ai-ci:v1
     depends_on: [materialize]
+    environment:
+      GOFLAGS: -buildvcs=false
     commands:
       - cd "$CI_WORKSPACE/graft-src"
       - bash deploy/ci-lane.sh fast
@@ -100,6 +108,7 @@ steps:
       PGHOST: 127.0.0.1
       PGPORT: "5432"
       PGUSER: postgres
+      GOFLAGS: -buildvcs=false
     commands:
       - cd "$CI_WORKSPACE/graft-src"
       - sed -i 's/scram-sha-256/trust/g' /etc/postgresql/16/main/pg_hba.conf
@@ -115,6 +124,7 @@ steps:
       PGHOST: 127.0.0.1
       PGPORT: "5432"
       PGUSER: postgres
+      GOFLAGS: -buildvcs=false
     commands:
       - cd "$CI_WORKSPACE/graft-src"
       - sed -i 's/scram-sha-256/trust/g' /etc/postgresql/16/main/pg_hba.conf
@@ -130,6 +140,7 @@ steps:
       PGHOST: 127.0.0.1
       PGPORT: "5432"
       PGUSER: postgres
+      GOFLAGS: -buildvcs=false
     commands:
       - cd "$CI_WORKSPACE/graft-src"
       - sed -i 's/scram-sha-256/trust/g' /etc/postgresql/16/main/pg_hba.conf
@@ -144,6 +155,7 @@ steps:
       GRAFT_ADDRESS: tcp://192.168.2.190:8076
       GRAFT_REPO: git-ai.git
       GRAFT_TOKEN_FILE: /run/graft/token
+      GOFLAGS: -buildvcs=false
     commands:
       - cd "$CI_WORKSPACE/graft-src"
       - bash deploy/ci-checkpoint.sh
