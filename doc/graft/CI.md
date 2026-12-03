@@ -234,3 +234,14 @@ the re-exec, where it lives, with the same 777 the image bakes.
 
 The lanes therefore always see the same cache permissions, whether the
 workspace is a bind mount or a per-pipeline volume.
+
+### The baked git-filter-repo
+
+The bake also carries `git-filter-repo` — the one-file tool the cleanup
+tests need. It is a `prepare-tests` prerequisite, and the Makefile's own
+recipe fetches the upstream script from github.com, which the container
+cannot reach — the step died with make exit 2 before the build started.
+The bake script therefore writes the script into `_build/bin` and leaves
+the marker file old (2020), so make never re-fetches at run time. A
+`BAKE_SOURCE` tree without it fails loudly at bake time instead of
+silently at pipeline time.
