@@ -59,6 +59,11 @@ type LocalGitBackend struct {
 
 	mu     sync.Mutex
 	clones map[int]*localAgentClone
+
+	// execPathDir is the directory a GIT_EXEC_PATH points at for the bundled
+	// git binary: it holds a "git" symlink to the binary. Empty until the
+	// first bundled-git invocation needs it.
+	execPathDir string
 }
 
 type localAgentClone struct {
@@ -69,6 +74,45 @@ type localAgentClone struct {
 // at opts.Address. The client is not closed by the backend; the caller owns it.
 func NewLocalGitBackend(repo *sdk.Repo, opts LocalGitBackendOptions) *LocalGitBackend {
 	return &LocalGitBackend{repo: repo, repoPath: repo.RelativePath(), opts: opts}
+}
+
+// execPath returns the directory a GIT_EXEC_PATH points at for the bundled
+// git binary: it holds a "git" symlink to the binary. Git resolves its
+// subcommands through GIT_EXEC_PATH (the bundled binary is not installed
+// in a directory git searches by name), so the benchmark exposes it through
+// an exec path of its own. The directory lives in the system temp directory;
+// it is never deleted by the backend. Returns "" when the backend uses the
+// classic PATH git, which needs no exec path.
+func (b *LocalGitBackend) execPath() (string, error) {
+	if b.opts.GitBin == "" {
+		return "", nil
+	}
+	if b.execPathDir != "" {
+		return b.execPathDir, nil
+	}
+	dir, err := os.MkdirTemp("", "graft-bench-git-exec-*")
+	if err != nil {
+		return "", err
+	}
+	if err := os.Symlink(b.opts.GitBin, filepath.Join(dir, "git")); err != nil {
+		return "", err
+	}
+	b.execPathDir = dir
+	return dir, nil
+}
+
+// env returns the neutral environment of the backend with GIT_EXEC_PATH
+// set for the bundled git binary. A bundled-Git failure is reported.
+func (b *LocalGitBackend) env() ([]string, error) {
+	env := agentNeutralEnv()
+	path, err := b.execPath()
+	if err != nil {
+		return nil, fmt.Errorf("setting up the exec path of the bundled Git: %w", err)
+	}
+	if path != "" {
+		env = append(env, "GIT_EXEC_PATH="+path)
+	}
+	return env, nil
 }
 
 // gitBin returns the git binary of the backend: the one of the options,
@@ -112,8 +156,12 @@ func (b *LocalGitBackend) ensureClone(ctx context.Context, c Change) (*localAgen
 		return nil, err
 	}
 
+	cmdEnv, err := b.transportEnv("upload-pack", payload)
+	if err != nil {
+		return nil, err
+	}
 	cmd := exec.CommandContext(ctx, b.gitBin(), "clone", "--quiet", "--branch", c.Target, b.repoURL(), dir)
-	cmd.Env = b.transportEnv("upload-pack", payload)
+	cmd.Env = cmdEnv
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("clone: %w: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -153,13 +201,17 @@ func (b *LocalGitBackend) gitalySSHCommand(command string) string {
 
 // transportEnv is the environment of the commands that talk to the server
 // over the SSH transport: the clone, the fetch and the push.
-func (b *LocalGitBackend) transportEnv(command string, payload []byte) []string {
-	return append(agentNeutralEnv(),
+func (b *LocalGitBackend) transportEnv(command string, payload []byte) ([]string, error) {
+	env, err := b.env()
+	if err != nil {
+		return nil, err
+	}
+	return append(env,
 		"GITALY_ADDRESS="+b.opts.Address,
 		"GITALY_PAYLOAD="+string(payload),
 		"GIT_SSH_COMMAND="+b.gitalySSHCommand(command),
 		"GITALY_TOKEN="+b.opts.SharedToken,
-	)
+	), nil
 }
 
 // uploadPackPayload is the payload of git-upload-pack (clone and fetch).
@@ -276,9 +328,13 @@ func (b *LocalGitBackend) Land(ctx context.Context, cfg Config, c Change, commit
 		if err != nil {
 			return LandOutcome{}, err
 		}
+		cmdEnv, err := b.transportEnv("upload-pack", payload)
+		if err != nil {
+			return LandOutcome{Attempts: int32(attempt)}, err
+		}
 		cmd := exec.CommandContext(ctx, b.gitBin(), "fetch", "--quiet", "origin", c.Target)
 		cmd.Dir = clone.dir
-		cmd.Env = b.transportEnv("upload-pack", payload)
+		cmd.Env = cmdEnv
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return LandOutcome{Attempts: int32(attempt)}, fmt.Errorf("fetch: %w: %s", err, strings.TrimSpace(string(out)))
 		}
@@ -298,9 +354,13 @@ func (b *LocalGitBackend) Land(ctx context.Context, cfg Config, c Change, commit
 		if err != nil {
 			return LandOutcome{Attempts: int32(attempt)}, err
 		}
+		pushEnv, err := b.transportEnv("receive-pack", payload)
+		if err != nil {
+			return LandOutcome{Attempts: int32(attempt)}, err
+		}
 		pushCmd := exec.CommandContext(ctx, b.gitBin(), "push", "origin", "HEAD:refs/heads/"+c.Target)
 		pushCmd.Dir = clone.dir
-		pushCmd.Env = b.transportEnv("receive-pack", payload)
+		pushCmd.Env = pushEnv
 		pushOut, pushErr := pushCmd.CombinedOutput()
 		if pushErr == nil {
 			after, err := b.runCapture(ctx, clone.dir, []string{"rev-parse", "HEAD"})
@@ -329,9 +389,13 @@ func (b *LocalGitBackend) run(ctx context.Context, dir string, args []string) er
 
 // runCapture is run that returns the trimmed output of the command.
 func (b *LocalGitBackend) runCapture(ctx context.Context, dir string, args []string) (string, error) {
+	env, err := b.env()
+	if err != nil {
+		return "", err
+	}
 	cmd := exec.CommandContext(ctx, b.gitBin(), args...)
 	cmd.Dir = dir
-	cmd.Env = agentNeutralEnv()
+	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
